@@ -5,6 +5,7 @@
 
 mod cleanup;
 mod insights;
+mod monitor;
 mod scan;
 
 use std::path::PathBuf;
@@ -38,6 +39,86 @@ struct AppState {
     last_root: Mutex<Option<String>>,
     /// Paths the cleanup advisor last offered: the only ones `clean` will move.
     offered: Arc<Mutex<Vec<String>>>,
+    /// Live memory samples, the last hour, and alerts (filled by the sampler thread).
+    memory: Arc<Mutex<monitor::Monitor>>,
+    /// Folder of the 7-day memory history file.
+    data_dir: Mutex<Option<PathBuf>>,
+}
+
+fn unix_now() -> i64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0)
+}
+
+/// Samples memory every 2 s for the life of the app: keeps the last hour, writes
+/// minute records to the history file, raises alerts as Windows notifications and
+/// sends every sample to all windows as `memory-sample`.
+fn start_memory_sampler(app: tauri::AppHandle, memory: Arc<Mutex<monitor::Monitor>>, history: Option<PathBuf>) {
+    use tauri_plugin_notification::NotificationExt;
+    std::thread::spawn(move || {
+        if let Some(h) = &history {
+            monitor::trim_history(h, unix_now());
+        }
+        let mut sampler = monitor::Sampler::new();
+        let mut alerts = monitor::Alerts::default();
+        let mut last = std::time::Instant::now();
+        loop {
+            let elapsed = last.elapsed().as_secs_f64();
+            last = std::time::Instant::now();
+            let sample = sampler.sample(unix_now(), elapsed);
+            let new_alerts = alerts.check(&sample);
+            for a in &new_alerts {
+                let _ = app.notification().builder().title(format!("XTRUCTURE: {}", a.title)).body(&a.body).show();
+            }
+            let _ = app.emit("memory-sample", &sample);
+            let closed = {
+                let mut m = memory.lock().unwrap();
+                m.add_alerts(&new_alerts);
+                m.record(sample)
+            };
+            if let (Some(p), Some(h)) = (closed, &history) {
+                monitor::append_history(h, &p);
+            }
+            if !new_alerts.is_empty() {
+                let _ = app.emit("memory-alerts", &new_alerts);
+            }
+            std::thread::sleep(Duration::from_secs(monitor::SAMPLE_SECS));
+        }
+    });
+}
+
+/// The newest memory sample (None in the first two seconds).
+#[tauri::command]
+fn memory_now(state: State<'_, AppState>) -> Option<monitor::Sample> {
+    state.memory.lock().unwrap().latest.clone()
+}
+
+/// Memory history for the last `seconds`: live 2-second points up to an hour,
+/// minute records (averages and peaks) from the history file beyond that.
+#[tauri::command]
+fn memory_history(state: State<'_, AppState>, seconds: i64) -> Vec<monitor::Point> {
+    let since = unix_now() - seconds;
+    if seconds <= 3600 {
+        return state.memory.lock().unwrap().live.iter().filter(|p| p.t >= since).copied().collect();
+    }
+    let dir = state.data_dir.lock().unwrap().clone();
+    let mut pts = dir.map(|d| monitor::read_history(&monitor::history_file(&d), since)).unwrap_or_default();
+    // Add the minute in progress so the chart reaches "now".
+    if let Some(p) = monitor::minute_record(&state.memory.lock().unwrap().minute) {
+        pts.push(p);
+    }
+    pts
+}
+
+/// The last 100 alerts, newest first.
+#[tauri::command]
+fn memory_alerts(state: State<'_, AppState>) -> Vec<monitor::Alert> {
+    state.memory.lock().unwrap().alerts.iter().cloned().collect()
+}
+
+/// Unloads a local model from Ollama right away (frees its VRAM and RAM).
+#[tauri::command]
+async fn unload_model(name: String) -> Result<(), ApiError> {
+    tauri::async_runtime::spawn_blocking(move || monitor::unload_model(&name)).await.map_err(|e| ApiError::from(e.to_string()))?.map_err(ApiError::from)
 }
 
 #[derive(Serialize)]
@@ -310,9 +391,25 @@ fn main() {
     if let Some(code) = cli_scan(&args) {
         std::process::exit(code);
     }
+    if args.iter().any(|a| a == "--memory") {
+        // Prints one memory sample as JSON (2 s apart from the first, for disk speed).
+        let mut s = monitor::Sampler::new();
+        s.sample(unix_now(), 0.0);
+        std::thread::sleep(Duration::from_secs(2));
+        println!("{}", serde_json::to_string_pretty(&s.sample(unix_now(), 2.0)).unwrap_or_default());
+        std::process::exit(0);
+    }
     tauri::Builder::default()
+        .plugin(tauri_plugin_notification::init())
         .manage(AppState::default())
-        .invoke_handler(tauri::generate_handler![list_volumes, home_folder, start_scan, cancel_scan, scan_summary, folder, city, find_cleanup, clean, rescan, open_mini, expand_main, reveal])
+        .setup(|app| {
+            let state = app.state::<AppState>();
+            let dir = app.path().app_data_dir().ok();
+            *state.data_dir.lock().unwrap() = dir.clone();
+            start_memory_sampler(app.handle().clone(), state.memory.clone(), dir.map(|d| monitor::history_file(&d)));
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![list_volumes, home_folder, start_scan, cancel_scan, scan_summary, folder, city, find_cleanup, clean, memory_now, memory_history, memory_alerts, unload_model, rescan, open_mini, expand_main, reveal])
         .run(tauri::generate_context!())
         .expect("error while running XTRUCTURE");
 }

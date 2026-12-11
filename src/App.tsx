@@ -3,6 +3,7 @@ import { api, CityView as CityData, FolderView, ScanProgress, Summary, Volume } 
 import { Treemap } from "./TreemapView";
 import { CityView } from "./CityView";
 import { CleanupView } from "./CleanupView";
+import { MemoryView } from "./MemoryView";
 import { ago, FAMILY_COLORS, familyOf, formatBytes, percent } from "./format";
 import { CraneLogo } from "./Logo";
 import { Tip } from "./Tip";
@@ -24,6 +25,7 @@ export default function App() {
   const [mode, setMode] = useState<ViewMode>(() => (localStorage.getItem(VIEW_KEY) === "classic" ? "classic" : "city"));
   const [city, setCity] = useState<CityData | null>(null);
   const [cleaning, setCleaning] = useState(false);
+  const [memoryOpen, setMemoryOpen] = useState(false);
   const chooseMode = (m: ViewMode) => { setMode(m); localStorage.setItem(VIEW_KEY, m); };
 
   // The city of the open folder, loaded when the City view is on.
@@ -78,7 +80,8 @@ export default function App() {
             <button role="tab" aria-selected={mode === "city"} className={mode === "city" ? "on" : ""} onClick={() => chooseMode("city")} title="City: each folder is a building. Taller = bigger.">🏙 City</button>
             <button role="tab" aria-selected={mode === "classic"} className={mode === "classic" ? "on" : ""} onClick={() => chooseMode("classic")} title="Map: a flat view where each rectangle's area matches its size">▦ Map</button>
           </div>}
-          <button className={cleaning ? "on-yellow" : ""} onClick={() => setCleaning(c => !c)} title="Find files that are safe to remove (caches, old temp files, project build folders)">🧹 Clean up</button>
+          <button className={memoryOpen ? "on-yellow" : ""} onClick={() => { setMemoryOpen(m => !m); setCleaning(false); }} title="RAM, VRAM and the memory limit: live, history, loaded models and alerts">🧠 Memory</button>
+          <button className={cleaning ? "on-yellow" : ""} onClick={() => { setCleaning(c => !c); setMemoryOpen(false); }} title="Find files that are safe to remove (caches, old temp files, project build folders)">🧹 Clean up</button>
           <button onClick={() => api.openMini().catch(e => setError(String(e?.message || e)))} title="Shrink to a thin bar at the top of the screen that stays on top. Its ⤢ button brings this window back.">▭ Mini bar</button>
           {scanning ? <button className="danger" onClick={() => api.cancelScan()}>Cancel</button> : <button className="primary" disabled={!customPath.trim()} onClick={() => scan(customPath.trim())}>Scan</button>}
         </div>
@@ -99,11 +102,13 @@ export default function App() {
         </div>
       )}
 
+      {memoryOpen && <MemoryView onClose={() => setMemoryOpen(false)} />}
+
       {cleaning && <CleanupView onClose={() => setCleaning(false)} />}
 
-      {!cleaning && !summary && !scanning && <Welcome volumes={volumes} onScan={scan} home={home} />}
+      {!cleaning && !memoryOpen && !summary && !scanning && <Welcome volumes={volumes} onScan={scan} home={home} />}
 
-      {!cleaning && summary && view && (
+      {!cleaning && !memoryOpen && summary && view && (
         <main className="layout">
           <section className="left">
             <Trail view={view} onOpen={open} />
