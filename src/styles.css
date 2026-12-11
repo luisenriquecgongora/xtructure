@@ -316,8 +316,8 @@ html:has(.mini-bar), html:has(.mini-bar) body, html:has(.mini-bar) #root { heigh
 /* Mini bar: 34 px by default, edges drag to resize (28-240 px), grip drags it anywhere. */
 .mini-bar { position: relative; container-type: inline-size; }
 .mb-resize { position: absolute; top: 0; bottom: 0; width: 5px; cursor: ew-resize; z-index: 2; }
-.mb-resize.left { left: 0; }
-.mb-resize.right { right: 0; }
+.mb-resize-l { left: 0; }
+.mb-resize-r { right: 0; }
 .mb-resize:hover { background: rgba(250, 204, 21, .45); }
 .mb-grip { font-size: 16px; line-height: 14px; padding: 4px 8px; width: 100%; text-align: center; box-sizing: border-box; cursor: grab; }
 .mb-grip:active { cursor: grabbing; }
@@ -330,3 +330,8 @@ html:has(.mini-bar), html:has(.mini-bar) body, html:has(.mini-bar) #root { heigh
   .mb-name { font-size: 11px; max-width: 100%; }
   .mini-bar button { width: 60%; }
 }
+
+/* Memory view on the dark theme. */
+.g-bar { background: #1E293B; }
+.g-bar i { background: #F8FAFC; }
+.prog td { border-bottom: 1px solid rgba(148, 163, 184, .15); }

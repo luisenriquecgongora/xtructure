@@ -40,8 +40,8 @@ export default function Mini() {
   return (
     <div className="mini-bar" onClick={() => api.expandMain()} title="Click to open the full window">
       {/* Edges: drag to change the width (wider shows folder names). */}
-      <span className="mb-resize left" onMouseDown={e => { e.preventDefault(); e.stopPropagation(); getCurrentWindow().startResizeDragging("West").catch(() => {}); }} onClick={e => e.stopPropagation()} title="Drag to change the width" />
-      <span className="mb-resize right" onMouseDown={e => { e.preventDefault(); e.stopPropagation(); getCurrentWindow().startResizeDragging("East").catch(() => {}); }} onClick={e => e.stopPropagation()} title="Drag to change the width" />
+      <span className="mb-resize mb-resize-l" onMouseDown={e => { e.preventDefault(); e.stopPropagation(); getCurrentWindow().startResizeDragging("West").catch(() => {}); }} onClick={e => e.stopPropagation()} title="Drag to change the width" />
+      <span className="mb-resize mb-resize-r" onMouseDown={e => { e.preventDefault(); e.stopPropagation(); getCurrentWindow().startResizeDragging("East").catch(() => {}); }} onClick={e => e.stopPropagation()} title="Drag to change the width" />
       <span className="mb-grip" data-tauri-drag-region onClick={e => e.stopPropagation()} title="Drag to move the bar anywhere on the screen">⠿</span>
       <span className="mb-logo"><CraneLogo size={24} /></span>
       {mem && (() => {
