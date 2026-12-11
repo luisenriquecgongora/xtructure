@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.1.1](https://github.com/luisenriquecgongora/xtructure/compare/v0.1.0...v0.1.1) (2026-12-11)
+
+
+### Bug Fixes
+
+* **ci:** publish only Windows and macOS to R2 ([b1ea968](https://github.com/luisenriquecgongora/xtructure/commit/b1ea968fc9bb522d1375b743dd7b592d378e760e))
+* **tauri:** halve the mini bar width to 42 px ([d0dc46f](https://github.com/luisenriquecgongora/xtructure/commit/d0dc46fcf20eaaba9bccb972d751f5153523ed76))
+* **ui:** 42 px mini bar; R2 publish for Windows and macOS ([91039ab](https://github.com/luisenriquecgongora/xtructure/commit/91039ab6cf3addfc971b166784f546fd8cd4348d))
+* **ui:** fit the mini bar content into 42 px ([2d0e5f5](https://github.com/luisenriquecgongora/xtructure/commit/2d0e5f5170674c0b7d0cb03e77e8a63886c9ec0f))
+
 ## 0.1.0 (2026-12-11)
 
 
