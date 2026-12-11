@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <!-- XTRUCTURE app icon: a tower crane (grúa pluma) lifting a block. Source for `tauri icon`. -->
+  <rect x="48" y="48" width="928" height="928" rx="200" fill="#1F2328"/>
+  <g stroke="#F5A524" stroke-linejoin="round" stroke-linecap="round" fill="none">
+    <!-- tie lines from the peak to both ends of the jib -->
+    <path d="M330 150 L850 300 M330 150 L170 300" stroke-width="18"/>
+    <!-- peak -->
+    <path d="M290 300 L330 150 L370 300" stroke-width="30"/>
+    <!-- jib and counter-jib: lattice beam -->
+    <rect x="160" y="300" width="710" height="62" stroke-width="30"/>
+    <path d="M370 362 L410 300 L450 362 L490 300 L530 362 L570 300 L610 362 L650 300 L690 362 L730 300 L770 362 L810 300 L850 362" stroke-width="18"/>
+    <!-- mast: lattice tower -->
+    <rect x="290" y="362" width="80" height="508" stroke-width="30"/>
+    <path d="M290 362 L370 440 L290 520 L370 600 L290 680 L370 760 L290 840" stroke-width="18"/>
+    <!-- hoist rope -->
+    <path d="M720 362 L720 572" stroke-width="16"/>
+  </g>
+  <g fill="#F5A524">
+    <!-- counterweight -->
+    <rect x="172" y="362" width="96" height="84" rx="8"/>
+    <!-- cab -->
+    <rect x="370" y="362" width="62" height="56" rx="8"/>
+    <!-- trolley -->
+    <rect x="690" y="356" width="60" height="26" rx="6"/>
+    <!-- base -->
+    <rect x="230" y="860" width="200" height="34" rx="10"/>
+    <!-- hook block -->
+    <rect x="696" y="566" width="48" height="34" rx="8"/>
+  </g>
+  <!-- the load: a block being lifted into place -->
+  <path d="M660 620 L720 600 L780 620" stroke="#F6F4EF" stroke-width="14" fill="none" stroke-linejoin="round"/>
+  <rect x="620" y="620" width="200" height="120" rx="10" fill="#C2410C"/>
+  <path d="M620 680 L820 680 M686 620 L686 680 M754 680 L754 740" stroke="#1F2328" stroke-width="10"/>
+</svg>
