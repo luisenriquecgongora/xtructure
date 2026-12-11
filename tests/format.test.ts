@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { ago, familyOf, formatBytes, percent } from "../src/format.ts";
+import { ago, compactBytes, familyOf, formatBytes, percent } from "../src/format.ts";
 
 test("sizes", () => {
   assert.equal(formatBytes(0), "0 B");
@@ -34,4 +34,10 @@ test("file families", () => {
   assert.equal(familyOf("libfoo.rlib"), "code");
   assert.equal(familyOf("README"), "other");
   assert.equal(familyOf(".gitignore"), "other");
+});
+
+test("compact sizes fit a 42 px column: whole numbers from 10 up, unit apart", () => {
+  assert.deepEqual(compactBytes(63.2 * 1024 ** 3), ["63", "GB"]);
+  assert.deepEqual(compactBytes(8.4 * 1024 ** 3), ["8.4", "GB"]);
+  assert.deepEqual(compactBytes(512 * 1024 ** 2), ["512", "MB"]);
 });

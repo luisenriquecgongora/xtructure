@@ -9,6 +9,13 @@ export function formatBytes(n: number): string {
   return `${v >= 100 || i === 0 ? Math.round(v) : v.toFixed(1)} ${units[i]}`;
 }
 
+/** A size split for narrow places: number and unit on separate lines ("63", "GB"). */
+export function compactBytes(n: number): [string, string] {
+  const [num, unit] = formatBytes(n).split(" ");
+  const v = Number(num);
+  return [v >= 10 ? String(Math.round(v)) : num, unit];
+}
+
 export function percent(part: number, whole: number): string {
   if (!whole) return "0%";
   const p = (part / whole) * 100;
