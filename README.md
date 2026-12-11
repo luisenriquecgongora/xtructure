@@ -36,6 +36,10 @@ the first time (macOS: right-click the app, then Open).
   (`node_modules`, Rust `target`, `.venv`) with how each comes back. You tick what goes;
   it moves to the Recycle Bin after a confirm, never a permanent delete. Build folders
   that contain an app you run are flagged.
+- **Memory**: live RAM, VRAM and the Windows memory limit (RAM + page file), with 7 days
+  of history, the local models Ollama has loaded (how much sits in VRAM vs RAM, and an
+  Unload button), the biggest programs, and a Windows notification at 90 %. Nothing
+  leaves the computer.
 - **Mini bar**: a thin, tall always-on-top column on the right edge of the screen with free
   space per drive, the top 3, what changed this week and Rescan. Click it to bring the full
   window back.
