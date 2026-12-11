@@ -199,17 +199,20 @@ fn rescan(app: tauri::AppHandle, state: State<'_, AppState>) -> Result<(), ApiEr
     start_scan(app, state, root)
 }
 
-/// Size and place of the mini bar: a thin strip across the top of the screen, about
-/// 3 % of its height (at least 30 px), at most 1100 px wide, centred. Logical pixels.
+/// Size and place of the mini bar: a thin, tall column on the right edge of the
+/// screen, about 4.5 % of its width (76 to 96 px) and 72 % of its height, centred
+/// vertically so it clears the taskbar. Logical pixels: (x, y, width, height).
 pub fn mini_bar_rect(screen_w: f64, screen_h: f64) -> (f64, f64, f64, f64) {
-    let h = (screen_h * 0.03).round().max(30.0);
-    let w = (screen_w * 0.7).min(1100.0).max(480.0_f64.min(screen_w));
-    ((screen_w - w) / 2.0, 0.0, w, h)
+    let w = (screen_w * 0.045).round().clamp(76.0, 96.0);
+    let h = (screen_h * 0.72).round();
+    (screen_w - w, ((screen_h - h) / 2.0).round(), w, h)
 }
 
 /// Shows the mini bar (always on top, no frame) and hides the main window.
+/// Async on purpose: building a window inside a synchronous command deadlocks on
+/// Windows (the window appears but its page never loads and the command never returns).
 #[tauri::command]
-fn open_mini(app: tauri::AppHandle) -> Result<(), ApiError> {
+async fn open_mini(app: tauri::AppHandle) -> Result<(), ApiError> {
     let mini = match app.get_webview_window("mini") {
         Some(w) => w,
         None => {
@@ -223,7 +226,7 @@ fn open_mini(app: tauri::AppHandle) -> Result<(), ApiError> {
                 })
                 .unwrap_or((1920.0, 1080.0));
             let (x, y, w, h) = mini_bar_rect(sw, sh);
-            tauri::WebviewWindowBuilder::new(&app, "mini", tauri::WebviewUrl::App("index.html#mini".into()))
+            tauri::WebviewWindowBuilder::new(&app, "mini", tauri::WebviewUrl::App("index.html".into()))
                 .title("XTRUCTURE mini")
                 .inner_size(w, h)
                 .position(x, y)
@@ -315,13 +318,15 @@ mod tests {
     use super::mini_bar_rect;
 
     #[test]
-    fn the_mini_bar_is_a_thin_centred_strip_at_the_top() {
+    fn the_mini_bar_is_a_thin_tall_column_on_the_right() {
         let (x, y, w, h) = mini_bar_rect(1920.0, 1080.0);
-        assert_eq!((y, h), (0.0, 32.0), "3 % of 1080, at the very top");
-        assert_eq!(w, 1100.0);
-        assert_eq!(x, (1920.0 - 1100.0) / 2.0);
-        let (_, _, w, h) = mini_bar_rect(800.0, 600.0);
-        assert_eq!(h, 30.0, "never thinner than 30 px");
-        assert_eq!(w, 560.0, "70 % of a small screen");
+        assert_eq!(w, 86.0, "4.5 % of 1920");
+        assert_eq!(x, 1920.0 - 86.0, "flush with the right edge");
+        assert_eq!(h, 778.0, "72 % of 1080");
+        assert_eq!(y, 151.0, "centred vertically");
+        let (_, _, w, _) = mini_bar_rect(800.0, 600.0);
+        assert_eq!(w, 76.0, "never thinner than 76 px");
+        let (_, _, w, _) = mini_bar_rect(3840.0, 2160.0);
+        assert_eq!(w, 96.0, "never wider than 96 px");
     }
 }

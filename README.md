@@ -28,9 +28,9 @@ lists caches and build output you can send to the Recycle Bin.
   (`node_modules`, Rust `target`, `.venv`) with how each comes back. You tick what goes;
   it moves to the Recycle Bin after a confirm, never a permanent delete. Build folders
   that contain an app you run are flagged.
-- **Mini bar**: a thin always-on-top strip across the top of the screen (about 3 % of
-  its height) with free space, the top 3, what changed this week and Rescan; Expand
-  brings the full window back.
+- **Mini bar**: a thin, tall always-on-top column on the right edge of the screen with free
+  space per drive, the top 3, what changed this week and Rescan. Click it to bring the full
+  window back.
 - **Online-only cloud files** (OneDrive / Google Drive placeholders) are counted apart: they
   look local but take no space on this disk.
 
