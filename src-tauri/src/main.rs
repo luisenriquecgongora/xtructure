@@ -171,18 +171,41 @@ fn rescan(app: tauri::AppHandle, state: State<'_, AppState>) -> Result<(), ApiEr
     start_scan(app, state, root)
 }
 
-/// Shows the small always-on-top window and hides the main one.
+/// Size and place of the mini bar: a thin strip across the top of the screen, about
+/// 3 % of its height (at least 30 px), at most 1100 px wide, centred. Logical pixels.
+pub fn mini_bar_rect(screen_w: f64, screen_h: f64) -> (f64, f64, f64, f64) {
+    let h = (screen_h * 0.03).round().max(30.0);
+    let w = (screen_w * 0.7).min(1100.0).max(480.0_f64.min(screen_w));
+    ((screen_w - w) / 2.0, 0.0, w, h)
+}
+
+/// Shows the mini bar (always on top, no frame) and hides the main window.
 #[tauri::command]
 fn open_mini(app: tauri::AppHandle) -> Result<(), ApiError> {
     let mini = match app.get_webview_window("mini") {
         Some(w) => w,
-        None => tauri::WebviewWindowBuilder::new(&app, "mini", tauri::WebviewUrl::App("index.html#mini".into()))
-            .title("XTRUCTURE mini")
-            .inner_size(320.0, 440.0)
-            .min_inner_size(260.0, 300.0)
-            .always_on_top(true)
-            .build()
-            .map_err(|e| ApiError::from(e.to_string()))?,
+        None => {
+            let (sw, sh) = app
+                .primary_monitor()
+                .ok()
+                .flatten()
+                .map(|m| {
+                    let s = m.size().to_logical::<f64>(m.scale_factor());
+                    (s.width, s.height)
+                })
+                .unwrap_or((1920.0, 1080.0));
+            let (x, y, w, h) = mini_bar_rect(sw, sh);
+            tauri::WebviewWindowBuilder::new(&app, "mini", tauri::WebviewUrl::App("index.html#mini".into()))
+                .title("XTRUCTURE mini")
+                .inner_size(w, h)
+                .position(x, y)
+                .decorations(false)
+                .resizable(false)
+                .skip_taskbar(true)
+                .always_on_top(true)
+                .build()
+                .map_err(|e| ApiError::from(e.to_string()))?
+        }
     };
     mini.show().map_err(|e| ApiError::from(e.to_string()))?;
     let _ = mini.set_focus();
@@ -251,4 +274,20 @@ fn main() {
         .invoke_handler(tauri::generate_handler![list_volumes, home_folder, start_scan, cancel_scan, scan_summary, folder, city, rescan, open_mini, expand_main, reveal])
         .run(tauri::generate_context!())
         .expect("error while running XTRUCTURE");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::mini_bar_rect;
+
+    #[test]
+    fn the_mini_bar_is_a_thin_centred_strip_at_the_top() {
+        let (x, y, w, h) = mini_bar_rect(1920.0, 1080.0);
+        assert_eq!((y, h), (0.0, 32.0), "3 % of 1080, at the very top");
+        assert_eq!(w, 1100.0);
+        assert_eq!(x, (1920.0 - 1100.0) / 2.0);
+        let (_, _, w, h) = mini_bar_rect(800.0, 600.0);
+        assert_eq!(h, 30.0, "never thinner than 30 px");
+        assert_eq!(w, 560.0, "70 % of a small screen");
+    }
 }
