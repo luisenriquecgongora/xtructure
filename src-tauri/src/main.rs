@@ -33,6 +33,8 @@ impl From<&str> for ApiError {
 struct AppState {
     scan: Mutex<Option<Arc<scan::Scan>>>,
     progress: Mutex<Option<Arc<scan::Progress>>>,
+    /// Folder of the last scan started, for Rescan in the mini window.
+    last_root: Mutex<Option<String>>,
 }
 
 #[derive(Serialize)]
@@ -85,6 +87,8 @@ fn start_scan(app: tauri::AppHandle, state: State<'_, AppState>, path: String) -
     if !root.is_dir() {
         return Err(format!("{path} is not a folder").into());
     }
+    *state.last_root.lock().unwrap() = Some(path.clone());
+    let _ = app.emit("scan-started", path.clone());
     {
         let mut cur = state.progress.lock().unwrap();
         if let Some(p) = cur.as_ref() {
@@ -152,6 +156,56 @@ fn folder(state: State<'_, AppState>, id: u32) -> Result<insights::FolderView, A
     insights::folder_view(s, id).ok_or_else(|| "unknown folder".into())
 }
 
+/// One folder of the last scan as a city: child folders as districts, their contents as buildings.
+#[tauri::command]
+fn city(state: State<'_, AppState>, id: u32) -> Result<insights::CityView, ApiError> {
+    let guard = state.scan.lock().unwrap();
+    let s = guard.as_ref().ok_or("no scan yet")?;
+    insights::city_view(s, id, 36, 24).ok_or_else(|| "unknown folder".into())
+}
+
+/// Scans the last scanned folder again.
+#[tauri::command]
+fn rescan(app: tauri::AppHandle, state: State<'_, AppState>) -> Result<(), ApiError> {
+    let root = state.last_root.lock().unwrap().clone().ok_or("nothing scanned yet")?;
+    start_scan(app, state, root)
+}
+
+/// Shows the small always-on-top window and hides the main one.
+#[tauri::command]
+fn open_mini(app: tauri::AppHandle) -> Result<(), ApiError> {
+    let mini = match app.get_webview_window("mini") {
+        Some(w) => w,
+        None => tauri::WebviewWindowBuilder::new(&app, "mini", tauri::WebviewUrl::App("index.html#mini".into()))
+            .title("XTRUCTURE mini")
+            .inner_size(320.0, 440.0)
+            .min_inner_size(260.0, 300.0)
+            .always_on_top(true)
+            .build()
+            .map_err(|e| ApiError::from(e.to_string()))?,
+    };
+    mini.show().map_err(|e| ApiError::from(e.to_string()))?;
+    let _ = mini.set_focus();
+    if let Some(main) = app.get_webview_window("main") {
+        let _ = main.hide();
+    }
+    Ok(())
+}
+
+/// Brings the full window back and hides the mini one.
+#[tauri::command]
+fn expand_main(app: tauri::AppHandle) -> Result<(), ApiError> {
+    if let Some(main) = app.get_webview_window("main") {
+        main.show().map_err(|e| ApiError::from(e.to_string()))?;
+        let _ = main.unminimize();
+        let _ = main.set_focus();
+    }
+    if let Some(mini) = app.get_webview_window("mini") {
+        let _ = mini.hide();
+    }
+    Ok(())
+}
+
 /// Shows a file or folder in the system file manager.
 #[tauri::command]
 fn reveal(path: String) -> Result<(), ApiError> {
@@ -194,7 +248,7 @@ fn main() {
     }
     tauri::Builder::default()
         .manage(AppState::default())
-        .invoke_handler(tauri::generate_handler![list_volumes, home_folder, start_scan, cancel_scan, scan_summary, folder, reveal])
+        .invoke_handler(tauri::generate_handler![list_volumes, home_folder, start_scan, cancel_scan, scan_summary, folder, city, rescan, open_mini, expand_main, reveal])
         .run(tauri::generate_context!())
         .expect("error while running XTRUCTURE");
 }

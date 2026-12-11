@@ -111,6 +111,77 @@ pub fn folder_view(scan: &Scan, id: u32) -> Option<FolderView> {
     })
 }
 
+/// A building in the city view: a child folder of a district, or a big file in it.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Building {
+    /// Folder id to open on click; None for a file or the "rest" block.
+    pub id: Option<u32>,
+    pub name: String,
+    pub size: u64,
+    /// "folder", "file" or "rest" (small files and folders past the cap, summed).
+    pub kind: String,
+    /// Newest change below, seconds since 1970 (0 unknown): old data looks weathered.
+    pub newest: i64,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct District {
+    pub folder: FolderItem,
+    pub buildings: Vec<Building>,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct CityView {
+    pub folder: FolderItem,
+    pub trail: Vec<FolderItem>,
+    /// Child folders of the open folder, biggest first, each with its own contents.
+    pub districts: Vec<District>,
+    /// Big files and small files directly in the open folder, as one district of loose buildings.
+    pub loose: Vec<Building>,
+}
+
+fn contents(scan: &Scan, id: u32, max: usize) -> Vec<Building> {
+    let n = &scan.nodes[id as usize];
+    let mut all: Vec<Building> = n
+        .children
+        .iter()
+        .map(|&c| {
+            let k = &scan.nodes[c as usize];
+            Building { id: Some(c), name: k.name.clone(), size: k.total, kind: "folder".into(), newest: k.newest }
+        })
+        .chain(n.big_files.iter().map(|f| Building { id: None, name: f.name.clone(), size: f.size, kind: "file".into(), newest: f.modified }))
+        .filter(|b| b.size > 0)
+        .collect();
+    all.sort_by(|a, b| b.size.cmp(&a.size));
+    let big: u64 = n.big_files.iter().map(|f| f.size).sum();
+    let mut rest = n.own_bytes.saturating_sub(big);
+    if all.len() > max {
+        rest += all.split_off(max.saturating_sub(1)).iter().map(|b| b.size).sum::<u64>();
+    }
+    if rest > 0 {
+        all.push(Building { id: None, name: "Everything else".into(), size: rest, kind: "rest".into(), newest: n.newest });
+    }
+    all
+}
+
+/// The open folder as a city: up to `max_districts` child folders, each with up to
+/// `max_buildings` buildings; whatever is past a cap is summed into one "rest" building.
+pub fn city_view(scan: &Scan, id: u32, max_districts: usize, max_buildings: usize) -> Option<CityView> {
+    let view = folder_view(scan, id)?;
+    let districts = view
+        .folders
+        .iter()
+        .filter(|f| f.size > 0)
+        .take(max_districts)
+        .map(|f| District { folder: f.clone(), buildings: contents(scan, f.id, max_buildings) })
+        .collect();
+    let loose: Vec<Building> = contents(scan, id, max_buildings).into_iter().filter(|b| b.kind != "folder").collect();
+    Some(CityView { folder: view.folder, trail: view.trail, districts, loose })
+}
+
 fn is_heavy(nodes: &[DirNode], id: usize, max_size: f64) -> bool {
     let n = &nodes[id];
     if n.total == 0 || n.total as f64 > max_size {
@@ -226,6 +297,27 @@ mod tests {
         // At most 30% of 150 = 45: music (80) is too broad, so its children are listed instead.
         let names: Vec<&str> = heavy_folders(&n, 10, 0.3).iter().map(|&i| n[i as usize].name.as_str()).collect();
         assert_eq!(names, vec!["songs", "code", "samples", "windows"]);
+    }
+
+    #[test]
+    fn a_city_has_one_district_per_child_folder_with_its_buildings() {
+        let scan = Scan { root_path: "C:\\".into(), nodes: sample(), ..Default::default() };
+        let c = city_view(&scan, 2, 10, 10).unwrap();
+        assert_eq!(c.districts.iter().map(|d| d.folder.name.as_str()).collect::<Vec<_>>(), vec!["music", "code"]);
+        let music = &c.districts[0];
+        assert_eq!(music.buildings.iter().map(|b| (b.name.as_str(), b.size)).collect::<Vec<_>>(), vec![("songs", 45), ("samples", 35)]);
+        assert_eq!(music.buildings[0].id, Some(4));
+        // A cap of 1 building folds everything into one "rest" block of the same total.
+        let capped = city_view(&scan, 2, 1, 1).unwrap();
+        assert_eq!(capped.districts.len(), 1);
+        assert_eq!(capped.districts[0].buildings.len(), 1);
+        assert_eq!(capped.districts[0].buildings[0].kind, "rest");
+        assert_eq!(capped.districts[0].buildings[0].size, 80);
+        // Files directly in a folder become loose buildings.
+        let root = city_view(&scan, 0, 10, 10).unwrap();
+        assert!(root.loose.is_empty());
+        let songs = city_view(&scan, 4, 10, 10).unwrap();
+        assert_eq!(songs.loose.iter().map(|b| (b.kind.as_str(), b.size)).collect::<Vec<_>>(), vec![("rest", 45)]);
     }
 
     #[test]

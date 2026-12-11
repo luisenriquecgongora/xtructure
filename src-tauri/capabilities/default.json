@@ -1,6 +1,6 @@
 {
   "identifier": "default",
   "description": "Default capability",
-  "windows": ["main"],
+  "windows": ["main", "mini"],
   "permissions": ["core:default"]
 }
