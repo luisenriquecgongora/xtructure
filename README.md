@@ -11,6 +11,14 @@ lists caches and build output you can send to the Recycle Bin.
 > Status: scan, City view, treemap (Map), top 10, mini bar and the first cleanup advisor
 > are in. See [docs/RESEARCH.md](docs/RESEARCH.md) for the state of the art and the plan.
 
+## Download
+- **Windows**: [XTRUCTURE-windows-x64-setup.exe](https://pub-fb9de4da4f48439ebb34b3795d05ab11.r2.dev/xtructure/latest/XTRUCTURE-windows-x64-setup.exe)
+- **macOS** (Apple Silicon and Intel): [XTRUCTURE-macos-universal.dmg](https://pub-fb9de4da4f48439ebb34b3795d05ab11.r2.dev/xtructure/latest/XTRUCTURE-macos-universal.dmg)
+
+Every version is also on the [Releases page](https://github.com/luisenriquecgongora/xtructure/releases).
+The installers are not signed yet, so Windows SmartScreen and macOS Gatekeeper ask you to confirm
+the first time (macOS: right-click the app, then Open).
+
 ## What it does today
 - **Fast, read-only scan** of a drive or any folder, using every CPU core. Nothing on disk is
   changed. Symlinks and junctions are not followed, so nothing is counted twice.

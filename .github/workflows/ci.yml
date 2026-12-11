@@ -43,6 +43,25 @@ jobs:
       - name: Verify
         run: python scripts/verify.py
 
+  macos:
+    name: macOS build check
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      # The release builds a macOS installer; this catches code that only compiles on Windows.
+      - name: Compile and test on macOS
+        working-directory: src-tauri
+        run: |
+          mkdir -p ../dist
+          cargo test --locked
+
   secret-scan:
     name: Secret scan
     runs-on: ubuntu-latest
