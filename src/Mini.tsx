@@ -1,10 +1,10 @@
-// The mini bar: a thin, tall always-on-top column on the right edge of the screen
+// The mini bar: a very thin (42 px), tall always-on-top column on the right edge of the screen
 // (see mini_bar_rect in main.rs). Top to bottom: free space per drive as a fill
 // meter, the top 3 from the last scan, what changed this week, then Rescan and
 // Expand. A click anywhere else opens the full window; drag the grip to move it.
 import { useEffect, useState } from "react";
 import { api, Summary, Volume } from "./api";
-import { formatBytes } from "./format";
+import { compactBytes, formatBytes } from "./format";
 import { CraneLogo } from "./Logo";
 
 const WEEK_SECS = 7 * 86400;
@@ -31,7 +31,7 @@ export default function Mini() {
   return (
     <div className="mini-bar" onClick={() => api.expandMain()} title="Click to open the full window">
       <span className="mb-grip" data-tauri-drag-region onClick={e => e.stopPropagation()} title="Drag to move the bar">⋯</span>
-      <span className="mb-logo"><CraneLogo size={34} /></span>
+      <span className="mb-logo"><CraneLogo size={24} /></span>
       {volumes.map(v => {
         const used = (v.total - v.free) / (v.total || 1);
         const low = v.free / (v.total || 1) < 0.05;
@@ -39,22 +39,21 @@ export default function Mini() {
           <div key={v.mount} className={`mb-vol${low ? " low" : ""}`} title={`${v.mount} ${formatBytes(v.free)} free of ${formatBytes(v.total)} (${Math.round(used * 100)} % used)`}>
             <b>{v.mount.replace(/\\$/, "")}</b>
             <span className="mb-meter"><span style={{ height: `${Math.round(used * 100)}%` }} /></span>
-            <span className="mb-free">{formatBytes(v.free)}</span>
-            <span className="mb-label">free</span>
+            <span className="mb-free">{compactBytes(v.free)[0]}<small>{compactBytes(v.free)[1]}</small></span>
           </div>
         );
       })}
       <span className="mb-sep" />
       {summary ? (
         <div className="mb-top">
-          <span className="mb-label">Top 3</span>
+          <span className="mb-label">Top</span>
           {summary.heavy.slice(0, 3).map((h, i) => (
             <div key={h.id} className="mb-item" title={`${h.path}\n${formatBytes(h.size)} · click to show in Explorer`} onClick={e => { e.stopPropagation(); api.reveal(h.path).catch(() => {}); }}>
-              <span className="mb-name"><b className="mb-rank">{i + 1}</b> {h.name}</span>
-              <i>{formatBytes(h.size)}</i>
+              <b className="mb-rank">{i + 1}</b>
+              <i>{compactBytes(h.size)[0]}<small>{compactBytes(h.size)[1]}</small></i>
             </div>
           ))}
-          {thisWeek > 0 && <span className="mb-week" title="Top folders changed in the last 7 days">🏗 {thisWeek}<br />this week</span>}
+          {thisWeek > 0 && <span className="mb-week" title={`${thisWeek} of the top folders changed in the last 7 days`}>🏗{thisWeek}</span>}
         </div>
       ) : <span className="mb-muted">{scanning ? "Scanning…" : "No scan yet"}</span>}
       <span className="mb-fill" />
