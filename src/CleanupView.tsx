@@ -44,7 +44,7 @@ export function CleanupView({ onClose }: { onClose: () => void }) {
     <main className="cleanup">
       <div className="cleanup-head">
         <div>
-          <h2>Clean up</h2>
+          <h2>🧹 Clean up</h2>
           <div className="muted">Space that comes back on its own. Nothing is ticked for you, and ticked items go to the Recycle Bin, not deleted.</div>
         </div>
         <div className="cleanup-actions">
