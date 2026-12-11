@@ -22,6 +22,10 @@ actually is**, not just "C:\Users is big".
   their contents are buildings (bigger = wider and taller, with floors). Folders changed
   this week are construction sites with cranes; data untouched for a year looks weathered.
   Drag, zoom, click to go in, Backspace to come back; the HUD shows your level.
+- **Clean up**: lists download caches, old temp files and project build output
+  (`node_modules`, Rust `target`, `.venv`) with how each comes back. You tick what goes;
+  it moves to the Recycle Bin after a confirm, never a permanent delete. Build folders
+  that contain an app you run are flagged.
 - **Mini bar**: a thin always-on-top strip across the top of the screen (about 3 % of
   its height) with free space, the top 3, what changed this week and Rescan; Expand
   brings the full window back.
