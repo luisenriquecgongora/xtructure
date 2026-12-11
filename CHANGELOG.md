@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.3.0](https://github.com/luisenriquecgongora/xtructure/compare/v0.2.0...v0.3.0) (2026-12-11)
+
+
+### Features
+
+* **tauri:** start as a movable, resizable mini bar ([8254e02](https://github.com/luisenriquecgongora/xtructure/commit/8254e027c56fec7ee29c30ee58f37b6ebfbd7342))
+* **ui:** add resize edges and names to the mini bar ([20c43b2](https://github.com/luisenriquecgongora/xtructure/commit/20c43b2a609919243334f04d32b9a425737c3b1f))
+* **ui:** start as a movable, resizable mini bar ([4cd227b](https://github.com/luisenriquecgongora/xtructure/commit/4cd227b82344b5b5333e201caff2cf32e509e9d3))
+
+
+### Bug Fixes
+
+* **ui:** stop the resize strip covering the mini bar ([a036665](https://github.com/luisenriquecgongora/xtructure/commit/a036665812858008c9be51cc9ace551cea2e23be))
+
 ## [0.2.0](https://github.com/luisenriquecgongora/xtructure/compare/v0.1.1...v0.2.0) (2026-12-11)
 
 

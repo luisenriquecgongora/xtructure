@@ -1,6 +1,6 @@
 [package]
 name = "xtructure"
-version = "0.2.0"
+version = "0.3.0"
 description = "XTRUCTURE - see what fills your disk and how it grows"
 authors = ["Luis Enrique"]
 license = "LicenseRef-PolyForm-Shield-1.0.0"
