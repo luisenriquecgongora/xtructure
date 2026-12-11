@@ -33,11 +33,11 @@ logger = logging.getLogger("r2.publisher")
 
 PRODUCT = "XTRUCTURE"
 DEFAULT_PUBLIC_DOMAIN = "https://pub-fb9de4da4f48439ebb34b3795d05ab11.r2.dev"
-# platform -> (tauri-action asset pattern, published file suffix, content type)
+# platform -> (tauri-action asset pattern, published file suffix, content type).
+# XTRUCTURE ships for Windows and macOS only (release.yml builds no Linux bundle).
 PLATFORMS = {
     "windows-x64": ("*_x64-setup.exe", "windows-x64-setup.exe", "application/octet-stream"),
     "macos-universal": ("*_universal.dmg", "macos-universal.dmg", "application/x-apple-diskimage"),
-    "linux-x64": ("*_amd64.AppImage", "linux-x64.AppImage", "application/octet-stream"),
 }
 
 

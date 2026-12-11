@@ -38,7 +38,6 @@ class TestPublish(unittest.TestCase):
         self.assertEqual({p: f.name for p, f in found.items()}, {
             "windows-x64": "XTRUCTURE_0.2.0_x64-setup.exe",
             "macos-universal": "XTRUCTURE_0.2.0_universal.dmg",
-            "linux-x64": "XTRUCTURE_0.2.0_amd64.AppImage",
         })
 
     def test_missing_platform_fails(self):
@@ -46,6 +45,11 @@ class TestPublish(unittest.TestCase):
         with self.assertRaises(SystemExit) as ctx:
             find_installers(self.dir)
         self.assertIn("macos-universal", str(ctx.exception))
+
+    def test_windows_and_mac_are_enough(self):
+        # What release.yml actually builds: no Linux bundles.
+        self.make([a for a in TAURI_ASSETS if not a.endswith((".AppImage", ".deb", ".rpm"))])
+        self.assertEqual(set(find_installers(self.dir)), {"windows-x64", "macos-universal"})
 
     def test_manifest_urls_and_checksums(self):
         self.make(TAURI_ASSETS)
@@ -55,7 +59,7 @@ class TestPublish(unittest.TestCase):
         self.assertEqual(win["download_url"], "https://cdn.example/xtructure/v0.2.0/XTRUCTURE-v0.2.0-windows-x64-setup.exe")
         self.assertEqual(win["latest_url"], "https://cdn.example/xtructure/latest/XTRUCTURE-windows-x64-setup.exe")
         self.assertEqual(win["sha256"], hashlib.sha256(b"XTRUCTURE_0.2.0_x64-setup.exe").hexdigest())
-        self.assertEqual(set(manifest["platforms"]), {"windows-x64", "macos-universal", "linux-x64"})
+        self.assertEqual(set(manifest["platforms"]), {"windows-x64", "macos-universal"})
 
 
 if __name__ == "__main__":
