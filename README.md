@@ -18,6 +18,12 @@ actually is**, not just "C:\Users is big".
 - **Top 10 · where the space is**: the biggest folders whose space is spread over their own
   contents rather than one child folder, never listing a folder and its parent.
 - **Biggest files**, **by file type**, and **by last change** (30 days, 6 months, a year, older).
+- **City view**: the same folder as a game-style isometric city. Folders are districts,
+  their contents are buildings (bigger = wider and taller, with floors). Folders changed
+  this week are construction sites with cranes; data untouched for a year looks weathered.
+  Drag, zoom, click to go in, Backspace to come back; the HUD shows your level.
+- **Mini window**: a small always-on-top HUD with free space, the top 5 and Rescan;
+  Expand brings the full window back.
 - **Online-only cloud files** (OneDrive / Google Drive placeholders) are counted apart: they
   look local but take no space on this disk.
 

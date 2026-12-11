@@ -29,6 +29,10 @@ flowchart LR
     ui -->|folder id| ins
     ui --> tm["Treemap layout<br/>src/treemap.ts"]:::ours
     ui -->|reveal| fm["Explorer / Finder"]:::external
+    ui -->|city id| ins
+    ui --> city["City layout<br/>src/city.ts"]:::ours
+    ui -->|open_mini / expand_main| mini["Mini window<br/>src/Mini.tsx"]:::ours
+    main -.scan-started / scan-done.-> mini
     classDef ours fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
     classDef input fill:#ede9fe,stroke:#7c3aed,color:#3b0764
     classDef gate fill:#fef9c3,stroke:#ca8a04,color:#713f12
@@ -45,3 +49,5 @@ flowchart LR
 | Commands | `src-tauri/src/main.rs` | `xtructure --scan <folder>` scans without a window and prints the summary as JSON. `list_volumes` (sysinfo), `home_folder`, `start_scan` (background thread; a ticker emits `scan-progress` every 200 ms; `scan-done` carries the summary; a newer scan replaces an older one), `cancel_scan`, `scan_summary`, `folder`, `reveal` (Explorer `/select`, Finder `open -R`, or `xdg-open`). |
 | Treemap | `src/treemap.ts`, `src/TreemapView.tsx` | Squarified layout (Bruls, Huizing & van Wijk 2000): blocks are as square as possible so small ones stay readable. At most 80 blocks are drawn; the rest fold into one "N more items" block. Folders are blue; files are coloured by type family (`src/format.ts`). |
 | Screen | `src/App.tsx` | Left: trail, folder size and list with bars. Centre: treemap and legend. Right: scan totals, Top 10, biggest files, by type, by last change. Right-click any folder or file shows it in the file manager. |
+| City view | `src/city.ts`, `src/CityView.tsx`, `src-tauri/src/insights.rs` (`city_view`) | The open folder as an isometric city on a canvas. `city_view` returns up to 36 child folders (districts), each with up to 24 buildings (its child folders and big files; the rest summed into one "Everything else" block). `layoutCity` lays districts out with the same squarified algorithm as the treemap, leaves streets between them, and lays buildings out inside each district: footprint ∝ size, height ∝ √size (tallest = 260 units), one floor every 9 units. Folders changed in the last 7 days get scaffolding and a crane ("under construction"); data untouched for a year is drawn faded ("weathered"). Drawn back to front (painter's order); `hitTest` finds the building under the pointer from its six-corner silhouette. Drag pans, the wheel zooms around the pointer, a click enters a building or district, Backspace or "Up a level" goes back; the HUD shows LEVEL n (folder depth). |
+| Mini window | `src/Mini.tsx`, `src-tauri/src/main.rs` (`open_mini`, `expand_main`, `rescan`) | A small always-on-top window (`index.html#mini`), like a game minimap: free space per drive (red under 5 %), the last scan's top 5 (click shows it in Explorer), when it was scanned, Rescan (the last folder again) and Expand (shows the main window, hides the mini). Scans started from either window show progress in both (`scan-started`, `scan-done` go to every window). |
