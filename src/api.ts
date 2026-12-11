@@ -2,6 +2,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { type Candidate, type CleanResult } from "./cleanup";
 import { listen, UnlistenFn } from "@tauri-apps/api/event";
+import { type MemoryAlert, type MemoryPoint, type MemorySample } from "./memory";
 
 export interface Volume { mount: string; name: string; total: number; free: number }
 export interface FileEntry { name: string; size: number; modified: number }
@@ -31,6 +32,12 @@ export const api = {
   openMini: () => invoke<void>("open_mini"),
   expandMain: () => invoke<void>("expand_main"),
   reveal: (path: string) => invoke<void>("reveal", { path }),
+  memoryNow: () => invoke<MemorySample | null>("memory_now"),
+  memoryHistory: (seconds: number) => invoke<MemoryPoint[]>("memory_history", { seconds }),
+  memoryAlerts: () => invoke<MemoryAlert[]>("memory_alerts"),
+  unloadModel: (name: string) => invoke<void>("unload_model", { name }),
+  onMemory: (cb: (s: MemorySample) => void): Promise<UnlistenFn> => listen<MemorySample>("memory-sample", e => cb(e.payload)),
+  onMemoryAlerts: (cb: (a: MemoryAlert[]) => void): Promise<UnlistenFn> => listen<MemoryAlert[]>("memory-alerts", e => cb(e.payload)),
   onStarted: (cb: (path: string) => void): Promise<UnlistenFn> => listen<string>("scan-started", e => cb(e.payload)),
   onProgress: (cb: (p: ScanProgress) => void): Promise<UnlistenFn> => listen<ScanProgress>("scan-progress", e => cb(e.payload)),
   onDone: (cb: (s: Summary) => void): Promise<UnlistenFn> => listen<Summary>("scan-done", e => cb(e.payload)),
