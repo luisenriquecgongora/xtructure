@@ -1,13 +1,15 @@
 # XTRUCTURE
 
-**See what fills your disk, how it grows, and what you can safely clean.**
+**Turn your disk into a city: see what fills it, and safely clean what comes back on its own.**
 
 XTRUCTURE is a free, source-available desktop app for Windows (macOS next). It scans a
-drive or folder, draws it as a treemap, and points at the **top 10 places where the space
-actually is**, not just "C:\Users is big".
+drive or folder and shows it as a game-style city: every folder is a building, bigger
+means taller, and folders changed this week are construction sites with cranes. It points
+at the **top 10 places where the space actually is**, not just "C:\Users is big", and
+lists caches and build output you can send to the Recycle Bin.
 
-> Status: phase 1 of 5 (scan, treemap, top 10). See [docs/RESEARCH.md](docs/RESEARCH.md)
-> for the state of the art and the plan.
+> Status: scan, City view, treemap (Map), top 10, mini bar and the first cleanup advisor
+> are in. See [docs/RESEARCH.md](docs/RESEARCH.md) for the state of the art and the plan.
 
 ## What it does today
 - **Fast, read-only scan** of a drive or any folder, using every CPU core. Nothing on disk is
@@ -18,13 +20,24 @@ actually is**, not just "C:\Users is big".
 - **Top 10 · where the space is**: the biggest folders whose space is spread over their own
   contents rather than one child folder, never listing a folder and its parent.
 - **Biggest files**, **by file type**, and **by last change** (30 days, 6 months, a year, older).
+- **City view** (opens by default): the same folder as a game-style isometric city. Folders are districts,
+  their contents are buildings (bigger = wider and taller, with floors). Folders changed
+  this week are construction sites with cranes; data untouched for a year looks weathered.
+  Drag, zoom, click to go in, Backspace to come back; the HUD shows your level.
+- **Clean up**: lists download caches, old temp files and project build output
+  (`node_modules`, Rust `target`, `.venv`) with how each comes back. You tick what goes;
+  it moves to the Recycle Bin after a confirm, never a permanent delete. Build folders
+  that contain an app you run are flagged.
+- **Mini bar**: a thin always-on-top strip across the top of the screen (about 3 % of
+  its height) with free space, the top 3, what changed this week and Rescan; Expand
+  brings the full window back.
 - **Online-only cloud files** (OneDrive / Google Drive placeholders) are counted apart: they
   look local but take no space on this disk.
 
 ## Roadmap
 1. **Scan, treemap, top 10**: done.
 2. **History**: a snapshot per scan in SQLite; growth chart; "what grew this week".
-3. **Cleanup advisor**: rules for known reclaimable space (build folders of idle projects,
+3. **Cleanup advisor** (started: caches, temp files, project build output): rules for known reclaimable space (build folders of idle projects,
    package-manager caches, temp files, Windows component store, old installers), each with
    its size, risk and exact command; preview first, Recycle Bin only, never automatic.
 4. **Speed and memory**: NTFS MFT fast scan when run as administrator, scheduled scans, live

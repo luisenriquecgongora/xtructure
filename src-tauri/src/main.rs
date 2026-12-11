@@ -3,6 +3,7 @@
 //! views built from a finished scan (insights.rs). Everything here only reads the
 //! disk; nothing is deleted or moved.
 
+mod cleanup;
 mod insights;
 mod scan;
 
@@ -33,6 +34,10 @@ impl From<&str> for ApiError {
 struct AppState {
     scan: Mutex<Option<Arc<scan::Scan>>>,
     progress: Mutex<Option<Arc<scan::Progress>>>,
+    /// Folder of the last scan started, for Rescan in the mini window.
+    last_root: Mutex<Option<String>>,
+    /// Paths the cleanup advisor last offered: the only ones `clean` will move.
+    offered: Arc<Mutex<Vec<String>>>,
 }
 
 #[derive(Serialize)]
@@ -85,6 +90,8 @@ fn start_scan(app: tauri::AppHandle, state: State<'_, AppState>, path: String) -
     if !root.is_dir() {
         return Err(format!("{path} is not a folder").into());
     }
+    *state.last_root.lock().unwrap() = Some(path.clone());
+    let _ = app.emit("scan-started", path.clone());
     {
         let mut cur = state.progress.lock().unwrap();
         if let Some(p) = cur.as_ref() {
@@ -152,6 +159,104 @@ fn folder(state: State<'_, AppState>, id: u32) -> Result<insights::FolderView, A
     insights::folder_view(s, id).ok_or_else(|| "unknown folder".into())
 }
 
+/// One folder of the last scan as a city: child folders as districts, their contents as buildings.
+#[tauri::command]
+fn city(state: State<'_, AppState>, id: u32) -> Result<insights::CityView, ApiError> {
+    let guard = state.scan.lock().unwrap();
+    let s = guard.as_ref().ok_or("no scan yet")?;
+    insights::city_view(s, id, 36, 24).ok_or_else(|| "unknown folder".into())
+}
+
+/// Finds caches, temp files and project build output that can be removed safely.
+/// Measuring takes a few seconds, so it runs off the main thread.
+#[tauri::command]
+async fn find_cleanup(state: State<'_, AppState>) -> Result<Vec<cleanup::Candidate>, ApiError> {
+    let scan = state.scan.lock().unwrap().clone();
+    let offered = state.offered.clone();
+    let found = tauri::async_runtime::spawn_blocking(move || {
+        let home = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map(PathBuf::from);
+        cleanup::find(home.as_deref(), scan.as_deref())
+    })
+    .await
+    .map_err(|e| ApiError::from(e.to_string()))?;
+    *offered.lock().unwrap() = found.iter().flat_map(|c| c.paths.clone()).collect();
+    Ok(found)
+}
+
+/// Moves the items the user ticked to the Recycle Bin (never a permanent delete).
+#[tauri::command]
+async fn clean(state: State<'_, AppState>, paths: Vec<String>) -> Result<cleanup::CleanResult, ApiError> {
+    let allowed = state.offered.lock().unwrap().clone();
+    tauri::async_runtime::spawn_blocking(move || cleanup::to_recycle_bin(&paths, &allowed))
+        .await
+        .map_err(|e| ApiError::from(e.to_string()))
+}
+
+/// Scans the last scanned folder again.
+#[tauri::command]
+fn rescan(app: tauri::AppHandle, state: State<'_, AppState>) -> Result<(), ApiError> {
+    let root = state.last_root.lock().unwrap().clone().ok_or("nothing scanned yet")?;
+    start_scan(app, state, root)
+}
+
+/// Size and place of the mini bar: a thin strip across the top of the screen, about
+/// 3 % of its height (at least 30 px), at most 1100 px wide, centred. Logical pixels.
+pub fn mini_bar_rect(screen_w: f64, screen_h: f64) -> (f64, f64, f64, f64) {
+    let h = (screen_h * 0.03).round().max(30.0);
+    let w = (screen_w * 0.7).min(1100.0).max(480.0_f64.min(screen_w));
+    ((screen_w - w) / 2.0, 0.0, w, h)
+}
+
+/// Shows the mini bar (always on top, no frame) and hides the main window.
+#[tauri::command]
+fn open_mini(app: tauri::AppHandle) -> Result<(), ApiError> {
+    let mini = match app.get_webview_window("mini") {
+        Some(w) => w,
+        None => {
+            let (sw, sh) = app
+                .primary_monitor()
+                .ok()
+                .flatten()
+                .map(|m| {
+                    let s = m.size().to_logical::<f64>(m.scale_factor());
+                    (s.width, s.height)
+                })
+                .unwrap_or((1920.0, 1080.0));
+            let (x, y, w, h) = mini_bar_rect(sw, sh);
+            tauri::WebviewWindowBuilder::new(&app, "mini", tauri::WebviewUrl::App("index.html#mini".into()))
+                .title("XTRUCTURE mini")
+                .inner_size(w, h)
+                .position(x, y)
+                .decorations(false)
+                .resizable(false)
+                .skip_taskbar(true)
+                .always_on_top(true)
+                .build()
+                .map_err(|e| ApiError::from(e.to_string()))?
+        }
+    };
+    mini.show().map_err(|e| ApiError::from(e.to_string()))?;
+    let _ = mini.set_focus();
+    if let Some(main) = app.get_webview_window("main") {
+        let _ = main.hide();
+    }
+    Ok(())
+}
+
+/// Brings the full window back and hides the mini one.
+#[tauri::command]
+fn expand_main(app: tauri::AppHandle) -> Result<(), ApiError> {
+    if let Some(main) = app.get_webview_window("main") {
+        main.show().map_err(|e| ApiError::from(e.to_string()))?;
+        let _ = main.unminimize();
+        let _ = main.set_focus();
+    }
+    if let Some(mini) = app.get_webview_window("mini") {
+        let _ = mini.hide();
+    }
+    Ok(())
+}
+
 /// Shows a file or folder in the system file manager.
 #[tauri::command]
 fn reveal(path: String) -> Result<(), ApiError> {
@@ -173,7 +278,7 @@ fn reveal(path: String) -> Result<(), ApiError> {
 fn cli_scan(args: &[String]) -> Option<i32> {
     let i = args.iter().position(|a| a == "--scan")?;
     let Some(path) = args.get(i + 1) else {
-        eprintln!("usage: xtructure --scan <folder>");
+        eprintln!("usage: xtructure --scan <folder> [--cleanup]");
         return Some(2);
     };
     let root = PathBuf::from(path);
@@ -183,6 +288,12 @@ fn cli_scan(args: &[String]) -> Option<i32> {
     }
     let threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4).clamp(2, 16);
     let result = scan::run(&root, threads, &scan::Progress::default());
+    if args.iter().any(|a| a == "--cleanup") {
+        // Read-only: lists what the cleanup advisor would offer; removes nothing.
+        let home = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map(PathBuf::from);
+        println!("{}", serde_json::to_string_pretty(&cleanup::find(home.as_deref(), Some(&result))).unwrap_or_default());
+        return Some(0);
+    }
     println!("{}", serde_json::to_string_pretty(&insights::summary(&result)).unwrap_or_default());
     Some(0)
 }
@@ -194,7 +305,23 @@ fn main() {
     }
     tauri::Builder::default()
         .manage(AppState::default())
-        .invoke_handler(tauri::generate_handler![list_volumes, home_folder, start_scan, cancel_scan, scan_summary, folder, reveal])
+        .invoke_handler(tauri::generate_handler![list_volumes, home_folder, start_scan, cancel_scan, scan_summary, folder, city, find_cleanup, clean, rescan, open_mini, expand_main, reveal])
         .run(tauri::generate_context!())
         .expect("error while running XTRUCTURE");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::mini_bar_rect;
+
+    #[test]
+    fn the_mini_bar_is_a_thin_centred_strip_at_the_top() {
+        let (x, y, w, h) = mini_bar_rect(1920.0, 1080.0);
+        assert_eq!((y, h), (0.0, 32.0), "3 % of 1080, at the very top");
+        assert_eq!(w, 1100.0);
+        assert_eq!(x, (1920.0 - 1100.0) / 2.0);
+        let (_, _, w, h) = mini_bar_rect(800.0, 600.0);
+        assert_eq!(h, 30.0, "never thinner than 30 px");
+        assert_eq!(w, 560.0, "70 % of a small screen");
+    }
 }
