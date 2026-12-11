@@ -3,6 +3,7 @@
 // meter, the top 3 from the last scan, what changed this week, then Rescan and
 // Expand. A click anywhere else opens the full window; drag the grip to move it.
 import { useEffect, useState } from "react";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import { api, Summary, Volume } from "./api";
 import { compactBytes, formatBytes } from "./format";
 import { LEVEL_COLORS, levelOf, mainGpu, type MemorySample } from "./memory";
@@ -38,7 +39,10 @@ export default function Mini() {
   const thisWeek = summary?.heavy.filter(h => h.newest && now - h.newest < WEEK_SECS).length ?? 0;
   return (
     <div className="mini-bar" onClick={() => api.expandMain()} title="Click to open the full window">
-      <span className="mb-grip" data-tauri-drag-region onClick={e => e.stopPropagation()} title="Drag to move the bar">⋯</span>
+      {/* Edges: drag to change the width (wider shows folder names). */}
+      <span className="mb-resize left" onMouseDown={e => { e.preventDefault(); e.stopPropagation(); getCurrentWindow().startResizeDragging("West").catch(() => {}); }} onClick={e => e.stopPropagation()} title="Drag to change the width" />
+      <span className="mb-resize right" onMouseDown={e => { e.preventDefault(); e.stopPropagation(); getCurrentWindow().startResizeDragging("East").catch(() => {}); }} onClick={e => e.stopPropagation()} title="Drag to change the width" />
+      <span className="mb-grip" data-tauri-drag-region onClick={e => e.stopPropagation()} title="Drag to move the bar anywhere on the screen">⠿</span>
       <span className="mb-logo"><CraneLogo size={24} /></span>
       {mem && (() => {
         const gpu = mainGpu(mem);
@@ -78,6 +82,7 @@ export default function Mini() {
           {summary.heavy.slice(0, 3).map((h, i) => (
             <div key={h.id} className="mb-item" title={`${h.path}\n${formatBytes(h.size)} · click to show in Explorer`} onClick={e => { e.stopPropagation(); api.reveal(h.path).catch(() => {}); }}>
               <b className="mb-rank">{i + 1}</b>
+              <span className="mb-name wide-only">{h.name}</span>
               <i>{compactBytes(h.size)[0]}<small>{compactBytes(h.size)[1]}</small></i>
             </div>
           ))}

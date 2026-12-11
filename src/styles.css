@@ -312,3 +312,21 @@ html:has(.mini-bar), html:has(.mini-bar) body, html:has(.mini-bar) #root { heigh
 .alerts-card { grid-column: 1 / -1; }
 .alert-log { margin: 0; padding-left: 0; list-style: none; max-height: 220px; overflow: auto; font-size: 13px; }
 .alert-log li { padding: 5px 0; border-top: 1px solid var(--border); }
+
+/* Mini bar: 34 px by default, edges drag to resize (28-240 px), grip drags it anywhere. */
+.mini-bar { position: relative; container-type: inline-size; }
+.mb-resize { position: absolute; top: 0; bottom: 0; width: 5px; cursor: ew-resize; z-index: 2; }
+.mb-resize.left { left: 0; }
+.mb-resize.right { right: 0; }
+.mb-resize:hover { background: rgba(250, 204, 21, .45); }
+.mb-grip { font-size: 16px; line-height: 14px; padding: 4px 8px; width: 100%; text-align: center; box-sizing: border-box; cursor: grab; }
+.mb-grip:active { cursor: grabbing; }
+.mini-bar button { width: 24px; }
+.mb-meter { width: 8px; }
+.wide-only { display: none; }
+@container (min-width: 90px) {
+  .wide-only { display: block; }
+  .mb-item { padding: 3px 6px; }
+  .mb-name { font-size: 11px; max-width: 100%; }
+  .mini-bar button { width: 60%; }
+}
