@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.2.0](https://github.com/luisenriquecgongora/xtructure/compare/v0.1.1...v0.2.0) (2026-12-11)
+
+
+### Features
+
+* **tauri:** sample RAM, VRAM and local models ([adb15f2](https://github.com/luisenriquecgongora/xtructure/commit/adb15f2efe31d6260be668af37c30dc3e4571777))
+* **ui:** add memory view logic ([4f1244c](https://github.com/luisenriquecgongora/xtructure/commit/4f1244c4de1090d351c0a62eb41e4c31807273c2))
+* **ui:** add the Memory screen ([e03d1ad](https://github.com/luisenriquecgongora/xtructure/commit/e03d1ad5a2c1a7ac0c93a98d606b9a368c074811))
+* **ui:** memory monitor for RAM, VRAM and local models ([a440944](https://github.com/luisenriquecgongora/xtructure/commit/a440944fc296e26bd059dfe2da524a33774043ac))
+* **ui:** show RAM, GPU and limit on the mini bar ([b8ff5c8](https://github.com/luisenriquecgongora/xtructure/commit/b8ff5c846370051931bd940cb27e6fbaa2a7b367))
+
 ## [0.1.1](https://github.com/luisenriquecgongora/xtructure/compare/v0.1.0...v0.1.1) (2026-12-11)
 
 
