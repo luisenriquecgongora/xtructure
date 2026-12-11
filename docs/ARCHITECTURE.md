@@ -31,7 +31,7 @@ flowchart LR
     ui -->|reveal| fm["Explorer / Finder"]:::external
     ui -->|city id| ins
     sampler["Memory sampler thread<br/>monitor.rs, every 2 s"]:::ours -->|memory-sample| ui
-    sampler -->|minute records| hist[("memory-history.jsonl<br/>7 days, app data")]:::store
+    sampler -->|minute records| hist[("memory-history.jsonl<br/>7 days, app data")]:::output
     sampler -->|alerts| notif["Windows notifications"]:::external
     sampler -->|/api/ps, unload| ollama["Ollama on 127.0.0.1"]:::external
     ui -->|find_cleanup / clean| clean["Cleanup advisor<br/>cleanup.rs"]:::ours
@@ -39,7 +39,6 @@ flowchart LR
     ui --> city["City layout<br/>src/city.ts"]:::ours
     ui -->|open_mini / expand_main| mini["Mini bar<br/>src/Mini.tsx"]:::ours
     main -.scan-started / scan-done.-> mini
-    classDef store fill:#fef3c7,stroke:#d97706,color:#78350f
     classDef ours fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
     classDef input fill:#ede9fe,stroke:#7c3aed,color:#3b0764
     classDef gate fill:#fef9c3,stroke:#ca8a04,color:#713f12
