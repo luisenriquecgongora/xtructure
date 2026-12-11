@@ -1,0 +1,240 @@
+//! What the UI shows from a finished scan (scan.rs): one folder's contents for the
+//! treemap, and the "top 10" folders that hold the space.
+//!
+//! A plain "biggest folders" list is useless: `C:\Users` is always biggest because
+//! it contains everything. A *heavy folder* is one you can act on:
+//! - its space is its own, not passed down from one child: its biggest child folder
+//!   holds less than `CONCENTRATION` of it, and
+//! - it is not a broad container: it holds at most `MAX_SHARE` of the whole scan
+//!   (a home folder spread over AppData, Music and code is opened, not listed).
+//! The top 10 are the biggest heavy folders that do not contain one another, so each
+//! names a different place to act.
+
+use serde::Serialize;
+
+use crate::scan::{DirNode, FileEntry, Scan};
+
+/// A folder is "heavy" when no single child folder holds this share of it or more.
+pub const CONCENTRATION: f64 = 0.6;
+/// Folders holding more than this share of the whole scan are too broad to list.
+pub const MAX_SHARE: f64 = 0.08;
+
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct FolderItem {
+    pub id: u32,
+    pub name: String,
+    pub path: String,
+    pub size: u64,
+    pub files: u64,
+    pub cloud_bytes: u64,
+    pub newest: i64,
+    pub has_children: bool,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct FolderView {
+    pub folder: FolderItem,
+    /// Ancestors from the scan root down to (not including) this folder.
+    pub trail: Vec<FolderItem>,
+    /// Child folders, biggest first.
+    pub folders: Vec<FolderItem>,
+    /// Files directly here of at least scan::BIG_FILE, biggest first.
+    pub files: Vec<FileEntry>,
+    /// Bytes and count of the smaller files directly here.
+    pub small_bytes: u64,
+    pub small_files: u64,
+    pub unreadable: bool,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct TopFile {
+    pub folder_id: u32,
+    pub path: String,
+    #[serde(flatten)]
+    pub file: FileEntry,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Summary {
+    pub root: String,
+    pub total: u64,
+    pub files: u64,
+    pub folders: u64,
+    pub cloud_bytes: u64,
+    pub unreadable: u64,
+    pub seconds: f64,
+    pub cancelled: bool,
+    pub heavy: Vec<FolderItem>,
+    pub top_files: Vec<TopFile>,
+    pub by_ext: Vec<(String, u64)>,
+    pub by_age: crate::scan::AgeBuckets,
+}
+
+pub fn item(scan: &Scan, id: u32) -> FolderItem {
+    let n = &scan.nodes[id as usize];
+    FolderItem {
+        id,
+        name: n.name.clone(),
+        path: scan.path_of(id).to_string_lossy().into_owned(),
+        size: n.total,
+        files: n.total_files,
+        cloud_bytes: n.cloud_bytes,
+        newest: n.newest,
+        has_children: !n.children.is_empty(),
+    }
+}
+
+pub fn folder_view(scan: &Scan, id: u32) -> Option<FolderView> {
+    let n = scan.nodes.get(id as usize)?;
+    let mut trail = vec![];
+    let mut cur = n.parent;
+    while let Some(p) = cur {
+        trail.push(item(scan, p));
+        cur = scan.nodes[p as usize].parent;
+    }
+    trail.reverse();
+    let mut folders: Vec<FolderItem> = n.children.iter().map(|&c| item(scan, c)).collect();
+    folders.sort_by(|a, b| b.size.cmp(&a.size));
+    let big: u64 = n.big_files.iter().map(|f| f.size).sum();
+    Some(FolderView {
+        folder: item(scan, id),
+        trail,
+        folders,
+        files: n.big_files.clone(),
+        small_bytes: n.own_bytes.saturating_sub(big),
+        small_files: n.own_files.saturating_sub(n.big_files.len() as u64),
+        unreadable: n.unreadable,
+    })
+}
+
+fn is_heavy(nodes: &[DirNode], id: usize, max_size: f64) -> bool {
+    let n = &nodes[id];
+    if n.total == 0 || n.total as f64 > max_size {
+        return false;
+    }
+    let biggest_child = n.children.iter().map(|&c| nodes[c as usize].total).max().unwrap_or(0);
+    (biggest_child as f64) < CONCENTRATION * n.total as f64
+}
+
+fn is_ancestor(nodes: &[DirNode], ancestor: u32, mut id: u32) -> bool {
+    while let Some(p) = nodes[id as usize].parent {
+        if p == ancestor {
+            return true;
+        }
+        id = p;
+    }
+    false
+}
+
+/// The `limit` biggest heavy folders, none inside another, biggest first. Folders bigger
+/// than `max_share` of the scan are never listed (see the module notes).
+pub fn heavy_folders(nodes: &[DirNode], limit: usize, max_share: f64) -> Vec<u32> {
+    let max_size = max_share * nodes.first().map(|n| n.total).unwrap_or(0) as f64;
+    let mut candidates: Vec<u32> = (1..nodes.len()).filter(|&i| is_heavy(nodes, i, max_size)).map(|i| i as u32).collect();
+    candidates.sort_by(|&a, &b| nodes[b as usize].total.cmp(&nodes[a as usize].total));
+    let mut chosen: Vec<u32> = vec![];
+    for c in candidates {
+        if chosen.len() >= limit {
+            break;
+        }
+        if chosen.iter().any(|&k| is_ancestor(nodes, k, c) || is_ancestor(nodes, c, k)) {
+            continue;
+        }
+        chosen.push(c);
+    }
+    chosen
+}
+
+pub fn summary(scan: &Scan) -> Summary {
+    let root = &scan.nodes[0];
+    Summary {
+        root: scan.root_path.to_string_lossy().into_owned(),
+        total: root.total,
+        files: root.total_files,
+        folders: scan.nodes.len() as u64,
+        cloud_bytes: root.cloud_bytes,
+        unreadable: scan.unreadable,
+        seconds: scan.seconds,
+        cancelled: scan.cancelled,
+        heavy: heavy_folders(&scan.nodes, 10, MAX_SHARE).into_iter().map(|id| item(scan, id)).collect(),
+        top_files: scan
+            .top_files
+            .iter()
+            .take(20)
+            .map(|(dir, f)| TopFile { folder_id: *dir, path: scan.path_of(*dir).join(&f.name).to_string_lossy().into_owned(), file: f.clone() })
+            .collect(),
+        by_ext: scan.by_ext.iter().take(12).cloned().collect(),
+        by_age: scan.by_age.clone(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::scan::roll_up;
+
+    /// root -> users -> me -> {music (80: songs 45 + samples 35), code (40: a 20, b 20)}, windows 30
+    fn sample() -> Vec<DirNode> {
+        let mk = |name: &str, parent: Option<u32>, own: u64| DirNode { name: name.into(), parent, own_bytes: own, ..Default::default() };
+        let mut n = vec![
+            mk("C:", None, 0),           // 0
+            mk("users", Some(0), 0),     // 1
+            mk("me", Some(1), 0),        // 2
+            mk("music", Some(2), 0),     // 3
+            mk("songs", Some(3), 45),    // 4
+            mk("samples", Some(3), 35),  // 5
+            mk("code", Some(2), 0),      // 6
+            mk("a", Some(6), 20),        // 7
+            mk("b", Some(6), 20),        // 8
+            mk("windows", Some(0), 30),  // 9
+        ];
+        for (i, p) in [(1, 0), (2, 1), (3, 2), (4, 3), (5, 3), (6, 2), (7, 6), (8, 6), (9, 0)] {
+            n[p].children.push(i as u32);
+        }
+        roll_up(&mut n);
+        n
+    }
+
+    #[test]
+    fn heavy_folders_skip_plain_containers() {
+        let n = sample();
+        assert_eq!(n[0].total, 150);
+        // users and me only pass their size down (me: music holds 80/120 = 67%); music splits 45/35.
+        let names: Vec<&str> = heavy_folders(&n, 10, 1.0).iter().map(|&i| n[i as usize].name.as_str()).collect();
+        assert_eq!(names, vec!["music", "code", "windows"]);
+    }
+
+    #[test]
+    fn heavy_folders_never_list_a_folder_and_its_parent() {
+        let n = sample();
+        let ids = heavy_folders(&n, 10, 1.0);
+        for &a in &ids {
+            for &b in &ids {
+                assert!(a == b || !is_ancestor(&n, a, b), "{} contains {}", n[a as usize].name, n[b as usize].name);
+            }
+        }
+        assert_eq!(heavy_folders(&n, 1, 1.0).len(), 1);
+    }
+
+    #[test]
+    fn broad_folders_are_opened_instead_of_listed() {
+        let n = sample();
+        // At most 30% of 150 = 45: music (80) is too broad, so its children are listed instead.
+        let names: Vec<&str> = heavy_folders(&n, 10, 0.3).iter().map(|&i| n[i as usize].name.as_str()).collect();
+        assert_eq!(names, vec!["songs", "code", "samples", "windows"]);
+    }
+
+    #[test]
+    fn a_folder_view_lists_children_biggest_first_with_its_trail() {
+        let scan = Scan { root_path: "C:\\".into(), nodes: sample(), ..Default::default() };
+        let v = folder_view(&scan, 3).unwrap();
+        assert_eq!(v.folders.iter().map(|f| f.name.as_str()).collect::<Vec<_>>(), vec!["songs", "samples"]);
+        assert_eq!(v.trail.iter().map(|f| f.name.as_str()).collect::<Vec<_>>(), vec!["C:", "users", "me"]);
+        assert!(v.folder.path.ends_with("music"));
+        assert!(folder_view(&scan, 99).is_none());
+    }
+}
