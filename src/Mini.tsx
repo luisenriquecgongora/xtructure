@@ -5,6 +5,7 @@
 import { useEffect, useState } from "react";
 import { api, Summary, Volume } from "./api";
 import { compactBytes, formatBytes } from "./format";
+import { LEVEL_COLORS, levelOf, mainGpu, type MemorySample } from "./memory";
 import { CraneLogo } from "./Logo";
 
 const WEEK_SECS = 7 * 86400;
@@ -13,6 +14,13 @@ export default function Mini() {
   const [volumes, setVolumes] = useState<Volume[]>([]);
   const [summary, setSummary] = useState<Summary | null>(null);
   const [scanning, setScanning] = useState(false);
+  const [mem, setMem] = useState<MemorySample | null>(null);
+
+  useEffect(() => {
+    api.memoryNow().then(x => x && setMem(x)).catch(() => {});
+    const off = api.onMemory(setMem);
+    return () => { off.then(f => f()); };
+  }, []);
 
   useEffect(() => {
     const refresh = () => api.listVolumes().then(setVolumes).catch(() => {});
@@ -32,6 +40,26 @@ export default function Mini() {
     <div className="mini-bar" onClick={() => api.expandMain()} title="Click to open the full window">
       <span className="mb-grip" data-tauri-drag-region onClick={e => e.stopPropagation()} title="Drag to move the bar">⋯</span>
       <span className="mb-logo"><CraneLogo size={24} /></span>
+      {mem && (() => {
+        const gpu = mainGpu(mem);
+        const meters = [
+          { key: "RAM", used: mem.ramUsed, limit: mem.ramTotal, tip: "RAM" },
+          ...(gpu ? [{ key: "GPU", used: gpu.used, limit: gpu.total, tip: `VRAM on ${gpu.name}${gpu.temp != null ? `, ${gpu.temp} °C` : ""}` }] : []),
+          { key: "MAX", used: mem.commitUsed, limit: mem.commitLimit, tip: "Memory limit (RAM + page file): programs crash when it is full" },
+        ];
+        return meters.map(m => {
+          const lvl = levelOf(m.used, m.limit);
+          const pct = m.limit ? Math.round((m.used / m.limit) * 100) : 0;
+          return (
+            <div key={m.key} className={`mb-mem ${lvl}`} title={`${m.tip}: ${formatBytes(m.used)} of ${formatBytes(m.limit)} (${pct} %)`}>
+              <span className="mb-label">{m.key}</span>
+              <span className="mb-meter small"><span style={{ height: `${pct}%`, background: LEVEL_COLORS[lvl] }} /></span>
+              <b style={{ color: LEVEL_COLORS[lvl] }}>{pct}<small>%</small></b>
+            </div>
+          );
+        });
+      })()}
+      <span className="mb-sep" />
       {volumes.map(v => {
         const used = (v.total - v.free) / (v.total || 1);
         const low = v.free / (v.total || 1) < 0.05;
