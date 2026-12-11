@@ -1,0 +1,20 @@
+[package]
+name = "xtructure"
+version = "0.1.0"
+description = "XTRUCTURE - see what fills your disk and how it grows"
+authors = ["Luis Enrique"]
+license = "LicenseRef-PolyForm-Shield-1.0.0"
+edition = "2021"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sysinfo = { version = "0.40.5", default-features = false, features = ["disk"] }
+
+[profile.release]
+lto = false
+opt-level = 2
