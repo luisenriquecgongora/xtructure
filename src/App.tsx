@@ -1,7 +1,11 @@
 import { useCallback, useEffect, useState } from "react";
-import { api, FolderView, ScanProgress, Summary, Volume } from "./api";
+import { api, CityView as CityData, FolderView, ScanProgress, Summary, Volume } from "./api";
 import { Treemap } from "./TreemapView";
+import { CityView } from "./CityView";
 import { ago, FAMILY_COLORS, familyOf, formatBytes, percent } from "./format";
+
+type ViewMode = "classic" | "city";
+const VIEW_KEY = "xtructure.view";
 
 type Phase = { kind: "idle" } | { kind: "scanning"; path: string; progress: ScanProgress | null } | { kind: "done" };
 
@@ -13,6 +17,15 @@ export default function App() {
   const [summary, setSummary] = useState<Summary | null>(null);
   const [view, setView] = useState<FolderView | null>(null);
   const [error, setError] = useState("");
+  const [mode, setMode] = useState<ViewMode>(() => (localStorage.getItem(VIEW_KEY) === "city" ? "city" : "classic"));
+  const [city, setCity] = useState<CityData | null>(null);
+  const chooseMode = (m: ViewMode) => { setMode(m); localStorage.setItem(VIEW_KEY, m); };
+
+  // The city of the open folder, loaded when the City view is on.
+  useEffect(() => {
+    if (mode !== "city" || !view) return;
+    api.city(view.folder.id).then(setCity).catch(e => setError(String(e?.message || e)));
+  }, [mode, view]);
 
   const open = useCallback((id: number) => {
     api.folder(id).then(setView).catch(e => setError(String(e?.message || e)));
@@ -26,6 +39,7 @@ export default function App() {
     api.homeFolder().then(setHome).catch(() => {});
     api.scanSummary().then(s => { if (s) { setSummary(s); setPhase({ kind: "done" }); open(0); } }).catch(() => {});
     const offs = [
+      api.onStarted(path => setPhase(ph => (ph.kind === "scanning" ? ph : { kind: "scanning", path, progress: null }))),
       api.onProgress(p => setPhase(ph => (ph.kind === "scanning" ? { ...ph, progress: p } : ph))),
       api.onDone(s => { setSummary(s); setPhase({ kind: "done" }); open(0); }),
     ];
@@ -55,6 +69,11 @@ export default function App() {
           ))}
           {home && <button disabled={scanning} onClick={() => scan(home)} title={home}>Scan my home folder</button>}
           <input className="path-input" placeholder="…or type a folder path" value={customPath} onChange={e => setCustomPath(e.target.value)} onKeyDown={e => { if (e.key === "Enter" && customPath.trim()) scan(customPath.trim()); }} />
+          <div className="mode-switch" role="tablist" aria-label="View">
+            <button role="tab" aria-selected={mode === "classic"} className={mode === "classic" ? "on" : ""} onClick={() => chooseMode("classic")}>▦ Classic</button>
+            <button role="tab" aria-selected={mode === "city"} className={mode === "city" ? "on" : ""} onClick={() => chooseMode("city")}>🏙 City</button>
+          </div>
+          <button onClick={() => api.openMini().catch(e => setError(String(e?.message || e)))} title="Small always-on-top window; Expand brings this one back">▭ Mini</button>
           {scanning ? <button className="danger" onClick={() => api.cancelScan()}>Cancel</button> : <button className="primary" disabled={!customPath.trim()} onClick={() => scan(customPath.trim())}>Scan</button>}
         </div>
       </header>
@@ -98,8 +117,16 @@ export default function App() {
           </section>
 
           <section className="center">
-            <Treemap view={view} onOpen={open} onReveal={reveal} />
-            <Legend />
+            {mode === "city" && city && city.folder.id === view.folder.id ? (
+              <CityView data={city} onOpen={open} onReveal={reveal} onUp={view.trail.length ? () => open(view.trail[view.trail.length - 1].id) : null} />
+            ) : mode === "city" ? (
+              <div className="city loading">Building the city…</div>
+            ) : (
+              <>
+                <Treemap view={view} onOpen={open} onReveal={reveal} />
+                <Legend />
+              </>
+            )}
           </section>
 
           <aside className="right">

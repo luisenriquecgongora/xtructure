@@ -12,6 +12,8 @@ export interface Summary {
   root: string; total: number; files: number; folders: number; cloudBytes: number; unreadable: number;
   seconds: number; cancelled: boolean; heavy: FolderItem[]; topFiles: TopFile[]; byExt: [string, number][]; byAge: AgeBuckets;
 }
+export interface CityBuilding { id: number | null; name: string; size: number; kind: string; newest: number }
+export interface CityView { folder: FolderItem; trail: FolderItem[]; districts: { folder: FolderItem; buildings: CityBuilding[] }[]; loose: CityBuilding[] }
 export interface ScanProgress { files: number; folders: number; bytes: number; current: string }
 
 export const api = {
@@ -21,7 +23,12 @@ export const api = {
   cancelScan: () => invoke<boolean>("cancel_scan"),
   scanSummary: () => invoke<Summary | null>("scan_summary"),
   folder: (id: number) => invoke<FolderView>("folder", { id }),
+  city: (id: number) => invoke<CityView>("city", { id }),
+  rescan: () => invoke<void>("rescan"),
+  openMini: () => invoke<void>("open_mini"),
+  expandMain: () => invoke<void>("expand_main"),
   reveal: (path: string) => invoke<void>("reveal", { path }),
+  onStarted: (cb: (path: string) => void): Promise<UnlistenFn> => listen<string>("scan-started", e => cb(e.payload)),
   onProgress: (cb: (p: ScanProgress) => void): Promise<UnlistenFn> => listen<ScanProgress>("scan-progress", e => cb(e.payload)),
   onDone: (cb: (s: Summary) => void): Promise<UnlistenFn> => listen<Summary>("scan-done", e => cb(e.payload)),
 };
