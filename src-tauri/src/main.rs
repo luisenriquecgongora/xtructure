@@ -199,8 +199,9 @@ fn rescan(app: tauri::AppHandle, state: State<'_, AppState>) -> Result<(), ApiEr
     start_scan(app, state, root)
 }
 
-/// Width of the mini bar: just what its content needs (logo, drive meters, "63.2 GB").
-pub const MINI_BAR_WIDTH: f64 = 84.0;
+/// Width of the mini bar: as thin as its content allows (a drive meter and a
+/// two-line size such as "63" over "GB").
+pub const MINI_BAR_WIDTH: f64 = 42.0;
 
 /// Size and place of the mini bar: a thin, tall column on the right edge of the
 /// screen, MINI_BAR_WIDTH wide and 72 % of the screen height, centred vertically so
@@ -323,10 +324,10 @@ mod tests {
     #[test]
     fn the_mini_bar_is_a_thin_tall_column_on_the_right() {
         let (x, y, w, h) = mini_bar_rect(1920.0, 1080.0);
-        assert_eq!(w, 84.0, "as wide as its content, whatever the screen");
-        assert_eq!(x, 1920.0 - 84.0, "flush with the right edge");
+        assert_eq!(w, 42.0, "as thin as its content, whatever the screen");
+        assert_eq!(x, 1920.0 - 42.0, "flush with the right edge");
         assert_eq!(h, 778.0, "72 % of 1080");
         assert_eq!(y, 151.0, "centred vertically");
-        assert_eq!(mini_bar_rect(3840.0, 2160.0).2, 84.0);
+        assert_eq!(mini_bar_rect(3840.0, 2160.0).2, 42.0);
     }
 }

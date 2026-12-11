@@ -245,3 +245,17 @@ html:has(.mini-bar), html:has(.mini-bar) body, html:has(.mini-bar) #root { heigh
 }
 .tip.left .tip-bubble { left: auto; right: -12px; }
 .tip:hover .tip-bubble, .tip:focus .tip-bubble { display: block; }
+
+/* Thin mini bar (42 px): sizes as number over unit, names only in tooltips. */
+.mini-bar { gap: 6px; padding: 4px 0 8px; font-size: 10px; border-left-width: 2px; }
+.mb-grip { padding: 0 6px 4px; font-size: 14px; }
+.mb-vol b { font-size: 11px; }
+.mb-meter { width: 10px; height: 44px; }
+.mb-free, .mb-item i { display: flex; flex-direction: column; align-items: center; line-height: 1.05; font-size: 11px; }
+.mb-free small, .mb-item i small { font-size: 8px; color: #94A3B8; font-weight: 600; letter-spacing: .04em; }
+.mb-label { font-size: 8px; letter-spacing: .06em; }
+.mb-sep { width: 70%; }
+.mb-item { padding: 2px 0; gap: 1px; }
+.mb-rank { font-size: 11px; }
+.mb-week { font-size: 10px; }
+.mini-bar button { width: 30px; padding: 2px 0; font-size: 12px; }
