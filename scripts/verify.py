@@ -27,6 +27,7 @@ CHECKS: list[tuple[str, str, str, list[str]]] = [
     ("frontend", "frontend build", ".", ["{npm}", "run", "build"]),
     ("frontend", "frontend typecheck", ".", ["{npx}", "tsc", "--noEmit", "-p", "tsconfig.json"]),
     ("frontend", "frontend tests", ".", ["{npm}", "test"]),
+    ("scripts", "script tests", ".", ["{py}", "-m", "unittest", "scripts/test_publish_release_to_r2.py", "scripts/test_prune_r2_releases.py", "scripts/test_sync_lock_version.py"]),
     ("rust", "cargo test", "src-tauri", ["{cargo}", "test", "-q"]),
 ]
 EDIT_LINTERS: dict[str, list[str]] = {}
