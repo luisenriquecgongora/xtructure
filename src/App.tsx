@@ -74,10 +74,10 @@ export default function App() {
           ))}
           {home && <button disabled={scanning} onClick={() => scan(home)} title={`Scan ${home}`}>Scan my home folder</button>}
           <input className="path-input" placeholder="…or type a folder path" value={customPath} onChange={e => setCustomPath(e.target.value)} onKeyDown={e => { if (e.key === "Enter" && customPath.trim()) scan(customPath.trim()); }} />
-          <div className="mode-switch" role="tablist" aria-label="View">
+          {summary && <div className="mode-switch" role="tablist" aria-label="View">
             <button role="tab" aria-selected={mode === "city"} className={mode === "city" ? "on" : ""} onClick={() => chooseMode("city")} title="City: each folder is a building. Taller = bigger.">🏙 City</button>
             <button role="tab" aria-selected={mode === "classic"} className={mode === "classic" ? "on" : ""} onClick={() => chooseMode("classic")} title="Map: a flat view where each rectangle's area matches its size">▦ Map</button>
-          </div>
+          </div>}
           <button className={cleaning ? "on-yellow" : ""} onClick={() => setCleaning(c => !c)} title="Find files that are safe to remove (caches, old temp files, project build folders)">🧹 Clean up</button>
           <button onClick={() => api.openMini().catch(e => setError(String(e?.message || e)))} title="Shrink to a thin bar at the top of the screen that stays on top. Its ⤢ button brings this window back.">▭ Mini bar</button>
           {scanning ? <button className="danger" onClick={() => api.cancelScan()}>Cancel</button> : <button className="primary" disabled={!customPath.trim()} onClick={() => scan(customPath.trim())}>Scan</button>}
@@ -148,7 +148,7 @@ export default function App() {
               <div className="big">{formatBytes(summary.total)}</div>
               <div className="muted">{summary.files.toLocaleString()} files · {summary.folders.toLocaleString()} folders · {summary.seconds.toFixed(1)} s{summary.cancelled ? " · cancelled (partial)" : ""}</div>
               {summary.cloudBytes > 0 && <div className="muted">{formatBytes(summary.cloudBytes)} more is in the cloud only <Tip align="left" text="OneDrive or Google Drive files that show in Explorer but are stored online. They use no space on this disk." /></div>}
-              {summary.unreadable > 0 && <div className="muted">{summary.unreadable.toLocaleString()} items could not be read <Tip align="left" text="Windows did not allow access (usually system or other users' folders). Their size is not counted." /></div>}
+              {summary.unreadable > 0 && <div className="muted">{summary.unreadable.toLocaleString()} {summary.unreadable === 1 ? "item" : "items"} could not be read <Tip align="left" text="Windows did not allow access (usually system or other users' folders). Their size is not counted." /></div>}
             </div>
 
             <div className="card">
