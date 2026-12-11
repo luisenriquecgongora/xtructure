@@ -4,6 +4,7 @@
 // scaffolding when changed this week, and a weathered look when a year old.
 import { useEffect, useMemo, useRef, useState } from "react";
 import { FAMILY_COLORS, familyOf, formatBytes, percent } from "./format";
+import { Tip } from "./Tip";
 import { Block, CityData, FLOOR, groundBounds, hitTest, iso, layoutCity, lotAt, shade, weather } from "./city";
 
 const DISTRICT_COLORS = ["#3B82F6", "#8B5CF6", "#10B981", "#F59E0B", "#EF4444", "#06B6D4", "#EC4899", "#84CC16", "#F97316", "#6366F1"];
@@ -200,25 +201,25 @@ export function CityView({ data, onOpen, onUp, onReveal }: { data: CityData; onO
         onContextMenu={e => { e.preventDefault(); if (hover?.lot) { const lot = data.districts.find(d => d.folder.name === hover.lot); if (lot) onReveal(lot.folder.path); } }}
       />
       <div className="city-hud">
-        <div className="hud-level">LEVEL {layout.level}</div>
+        <div className="hud-level">LEVEL {layout.level} <Tip text="Your level is how many folders deep you are. Level 1 is the folder you scanned; each folder you open goes one level down." /></div>
         <div className="hud-name">{data.folder.name}</div>
-        <div className="hud-stats">{formatBytes(data.folder.size)} · {layout.lots.length} districts · {building} buildings{sites ? ` · 🏗 ${sites} under construction` : ""}</div>
-        {onUp && <button className="hud-up" onClick={onUp} title="Back up one level (Backspace)">▲ Up a level</button>}
+        <div className="hud-stats">{formatBytes(data.folder.size)} · {layout.lots.length} folders · {building} buildings{sites ? ` · 🏗 ${sites} changed this week` : ""} <Tip text="Each block of land is a folder in here. Each building on it is something inside that folder: a subfolder or a big file. Bigger = taller. A crane 🏗 means it changed in the last 7 days; a faded colour means it has not changed for over a year." /></div>
+        {onUp && <button className="hud-up" onClick={onUp} title="Go back to the folder that contains this one (Backspace)">▲ Up a level</button>}
       </div>
-      <div className="city-help">Drag to move · wheel to zoom · click to enter · Backspace to go up · 🏗 changed this week · faded = untouched for a year</div>
+      <div className="city-help">Drag to move · scroll to zoom · click a building to open it · Backspace = up a level · 🏗 = changed this week · faded = not changed for a year</div>
       {hover && (hb || hover.lot) && (
         <div className="city-tip" style={{ left: Math.min(hover.x + 14, size.w - 240), top: Math.max(8, hover.y - 10) }}>
           {hb ? (
             <>
               <b>{hb.name}</b>
               <div>{formatBytes(hb.size)} · {percent(hb.size, total)} of {data.folder.name}</div>
-              <div className="muted">{hb.floors} floor{hb.floors === 1 ? "" : "s"} · district {hover.lot}</div>
-              {hb.construction && <div className="tip-build">🏗 Changed in the last week</div>}
-              {hb.weathered && <div className="muted">Untouched for over a year</div>}
-              {hb.openId != null && <div className="muted">Click to go in</div>}
+              <div className="muted">{hb.floors} floor{hb.floors === 1 ? "" : "s"} · in {hover.lot}</div>
+              {hb.construction && <div className="tip-build">🏗 Changed in the last 7 days</div>}
+              {hb.weathered && <div className="muted">Not changed for over a year</div>}
+              {hb.openId != null && <div className="muted">Click to open</div>}
             </>
           ) : (
-            <><b>{hover.lot}</b><div className="muted">Click to go in · right-click to show in Explorer</div></>
+            <><b>{hover.lot}</b><div className="muted">Click to open · right-click to show in Explorer</div></>
           )}
         </div>
       )}

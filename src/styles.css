@@ -216,3 +216,20 @@ html:has(.mini-bar), html:has(.mini-bar) body, html:has(.mini-bar) #root { heigh
 .modal h3 { margin: 0; font-family: var(--display); font-size: 20px; color: var(--accent); }
 .confirm-list { margin: 0; padding-left: 18px; overflow: auto; font-size: 13px; display: flex; flex-direction: column; gap: 6px; }
 .modal-actions { justify-content: flex-end; }
+
+/* "?" tips: explain a concept on hover or keyboard focus */
+.tip {
+  display: inline-flex; align-items: center; justify-content: center; position: relative; vertical-align: middle;
+  width: 17px; height: 17px; margin-left: 6px; border-radius: 50%; cursor: help;
+  background: var(--panel-2); border: 1px solid var(--border-strong); color: var(--cyan);
+  font: 800 11px/1 var(--display); letter-spacing: 0; text-transform: none; text-shadow: none;
+}
+.tip:hover, .tip:focus { background: var(--cyan); color: #0B1220; outline: none; }
+.tip::after {
+  content: attr(data-tip); position: absolute; top: calc(100% + 8px); left: -12px; z-index: 50; width: 270px;
+  padding: 8px 11px; border-radius: 8px; background: #0A101D; color: var(--text); border: 2px solid var(--cyan);
+  font: 400 12px/1.45 var(--sans); letter-spacing: 0; text-transform: none; text-align: left; white-space: normal;
+  box-shadow: 0 4px 0 rgba(0,0,0,.45); opacity: 0; pointer-events: none; transition: opacity .12s;
+}
+.tip.left::after { left: auto; right: -12px; }
+.tip:hover::after, .tip:focus::after { opacity: 1; }

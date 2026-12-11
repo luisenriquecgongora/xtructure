@@ -6,14 +6,14 @@ export interface Candidate {
 }
 export interface CleanResult { moved: string[]; freed: number; failed: [string, string][] }
 
-export const GROUPS: { key: Candidate["group"]; title: string; blurb: string }[] = [
-  { key: "cache", title: "Download caches", blurb: "Copies of things already downloaded. Tools fetch them again when needed." },
-  { key: "temp", title: "Temporary files", blurb: "Leftovers older than a day." },
-  { key: "project", title: "Project build output", blurb: "Made again by an install or a build. Your source code is never listed." },
+export const GROUPS: { key: Candidate["group"]; title: string; blurb: string; tip: string }[] = [
+  { key: "cache", title: "Download caches", blurb: "Copies of things already downloaded. Tools fetch them again when needed.", tip: "Developer tools (npm, pip, Cargo…) keep a copy of every package they download so the next install is faster. Removing the copy is safe; the next install just downloads it again." },
+  { key: "temp", title: "Temporary files", blurb: "Leftovers in the Windows Temp folder, older than a day.", tip: "Programs put working files in the Temp folder and often forget to remove them. Anything changed in the last 24 hours is left alone, in case a program is still using it." },
+  { key: "project", title: "Project build output", blurb: "Made again by an install or a build. Your source code is never listed.", tip: "Folders such as node_modules, Rust target or .venv are made from your code by an install or a build. Removing them does not touch your code; the next install or build makes them again (it can take a few minutes)." },
 ];
 
 /** Candidates per group, biggest first; empty groups left out. */
-export function grouped(items: Candidate[]): { key: Candidate["group"]; title: string; blurb: string; items: Candidate[]; size: number }[] {
+export function grouped(items: Candidate[]): { key: Candidate["group"]; title: string; blurb: string; tip: string; items: Candidate[]; size: number }[] {
   return GROUPS.map(g => {
     const list = items.filter(c => c.group === g.key).sort((a, b) => b.size - a.size);
     return { ...g, items: list, size: list.reduce((s, c) => s + c.size, 0) };
