@@ -21,7 +21,7 @@ export function ago(seconds: number, now = Date.now() / 1000): string {
   const d = Math.max(0, Math.floor((now - seconds) / 86400));
   if (d < 1) return "today";
   if (d < 30) return `${d} day${d === 1 ? "" : "s"} ago`;
-  const m = Math.floor(d / 30.4);
+  const m = Math.max(1, Math.floor(d / 30.4));
   if (m < 12) return `${m} month${m === 1 ? "" : "s"} ago`;
   const y = Math.floor(d / 365);
   return `${y} year${y === 1 ? "" : "s"} ago`;

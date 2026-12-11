@@ -50,8 +50,7 @@ export default function Mini() {
           <span className="mb-label">Top 3</span>
           {summary.heavy.slice(0, 3).map((h, i) => (
             <div key={h.id} className="mb-item" title={`${h.path}\n${formatBytes(h.size)} · click to show in Explorer`} onClick={e => { e.stopPropagation(); api.reveal(h.path).catch(() => {}); }}>
-              <span className="mb-rank">{i + 1}</span>
-              <span className="mb-name">{h.name}</span>
+              <span className="mb-name"><b className="mb-rank">{i + 1}</b> {h.name}</span>
               <i>{formatBytes(h.size)}</i>
             </div>
           ))}

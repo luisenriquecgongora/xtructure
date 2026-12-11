@@ -23,6 +23,7 @@ test("ages", () => {
   assert.equal(ago(now, now), "today");
   assert.equal(ago(now - 3 * 86400, now), "3 days ago");
   assert.equal(ago(now - 70 * 86400, now), "2 months ago");
+  assert.equal(ago(now - 30 * 86400, now), "1 month ago", "never 0 months");
   assert.equal(ago(now - 800 * 86400, now), "2 years ago");
 });
 

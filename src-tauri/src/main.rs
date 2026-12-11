@@ -199,11 +199,14 @@ fn rescan(app: tauri::AppHandle, state: State<'_, AppState>) -> Result<(), ApiEr
     start_scan(app, state, root)
 }
 
+/// Width of the mini bar: just what its content needs (logo, drive meters, "63.2 GB").
+pub const MINI_BAR_WIDTH: f64 = 84.0;
+
 /// Size and place of the mini bar: a thin, tall column on the right edge of the
-/// screen, about 4.5 % of its width (76 to 96 px) and 72 % of its height, centred
-/// vertically so it clears the taskbar. Logical pixels: (x, y, width, height).
+/// screen, MINI_BAR_WIDTH wide and 72 % of the screen height, centred vertically so
+/// it clears the taskbar. Logical pixels: (x, y, width, height).
 pub fn mini_bar_rect(screen_w: f64, screen_h: f64) -> (f64, f64, f64, f64) {
-    let w = (screen_w * 0.045).round().clamp(76.0, 96.0);
+    let w = MINI_BAR_WIDTH.min(screen_w);
     let h = (screen_h * 0.72).round();
     (screen_w - w, ((screen_h - h) / 2.0).round(), w, h)
 }
@@ -320,13 +323,10 @@ mod tests {
     #[test]
     fn the_mini_bar_is_a_thin_tall_column_on_the_right() {
         let (x, y, w, h) = mini_bar_rect(1920.0, 1080.0);
-        assert_eq!(w, 86.0, "4.5 % of 1920");
-        assert_eq!(x, 1920.0 - 86.0, "flush with the right edge");
+        assert_eq!(w, 84.0, "as wide as its content, whatever the screen");
+        assert_eq!(x, 1920.0 - 84.0, "flush with the right edge");
         assert_eq!(h, 778.0, "72 % of 1080");
         assert_eq!(y, 151.0, "centred vertically");
-        let (_, _, w, _) = mini_bar_rect(800.0, 600.0);
-        assert_eq!(w, 76.0, "never thinner than 76 px");
-        let (_, _, w, _) = mini_bar_rect(3840.0, 2160.0);
-        assert_eq!(w, 96.0, "never wider than 96 px");
+        assert_eq!(mini_bar_rect(3840.0, 2160.0).2, 84.0);
     }
 }

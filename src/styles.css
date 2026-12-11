@@ -171,7 +171,7 @@ input:focus, button:focus-visible { outline: 2px solid var(--accent); outline-of
 /* Mini bar: a thin, tall column on the right edge of the screen */
 html:has(.mini-bar), html:has(.mini-bar) body, html:has(.mini-bar) #root { height: 100%; margin: 0; overflow: hidden; background: #0B1220; }
 .mini-bar {
-  height: 100%; display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 6px 6px 10px;
+  height: 100%; display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 6px 6px 10px;
   background: #0B1220; color: #E2E8F0; font-size: 11px; text-align: center; overflow: hidden; box-sizing: border-box;
   border-left: 3px solid #FACC15; cursor: pointer; user-select: none;
 }
@@ -181,15 +181,15 @@ html:has(.mini-bar), html:has(.mini-bar) body, html:has(.mini-bar) #root { heigh
 .mb-logo { line-height: 0; }
 .mb-vol { display: flex; flex-direction: column; align-items: center; gap: 3px; }
 .mb-vol b { font-family: var(--display); font-size: 13px; }
-.mb-meter { width: 14px; height: 64px; border-radius: 4px; background: #1E293B; border: 1px solid #334155; display: flex; flex-direction: column; justify-content: flex-end; overflow: hidden; }
+.mb-meter { width: 14px; height: 52px; border-radius: 4px; background: #1E293B; border: 1px solid #334155; display: flex; flex-direction: column; justify-content: flex-end; overflow: hidden; }
 .mb-meter span { display: block; width: 100%; background: linear-gradient(0deg, #22C55E, #22D3EE); }
 .mb-vol.low .mb-meter span { background: #EF4444; }
 .mb-vol.low { color: #F87171; }
 .mb-free { font-family: var(--display); font-weight: 700; color: #FACC15; white-space: nowrap; }
 .mb-label { font-size: 9px; letter-spacing: .12em; text-transform: uppercase; color: #94A3B8; }
 .mb-sep { width: 60%; height: 1px; flex: none; background: #334155; }
-.mb-top { display: flex; flex-direction: column; align-items: center; gap: 8px; width: 100%; min-height: 0; overflow: hidden; }
-.mb-item { width: 100%; display: flex; flex-direction: column; align-items: center; gap: 1px; padding: 4px 2px; border-radius: 6px; cursor: pointer; }
+.mb-top { display: flex; flex-direction: column; align-items: center; gap: 4px; width: 100%; min-height: 0; overflow: hidden; }
+.mb-item { width: 100%; display: flex; flex-direction: column; align-items: center; gap: 0; padding: 3px 2px; line-height: 1.25; border-radius: 6px; cursor: pointer; }
 .mb-item:hover { background: #1E293B; color: #FACC15; }
 .mb-rank { font-family: var(--display); font-weight: 800; color: #FACC15; }
 .mb-name { width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
@@ -231,17 +231,17 @@ html:has(.mini-bar), html:has(.mini-bar) body, html:has(.mini-bar) #root { heigh
 
 /* "?" tips: explain a concept on hover or keyboard focus */
 .tip {
-  display: inline-flex; align-items: center; justify-content: center; position: relative; vertical-align: middle;
-  width: 17px; height: 17px; margin-left: 6px; border-radius: 50%; cursor: help;
+  display: inline-block; position: relative; vertical-align: middle; box-sizing: border-box;
+  width: 17px; height: 17px; margin-left: 6px; border-radius: 50%; cursor: help; text-align: center;
   background: var(--panel-2); border: 1px solid var(--border-strong); color: var(--cyan);
-  font: 800 11px/1 var(--display); letter-spacing: 0; text-transform: none; text-shadow: none;
+  font: 700 11px/15px var(--sans); letter-spacing: 0; text-transform: none; text-shadow: none;
 }
 .tip:hover, .tip:focus { background: var(--cyan); color: #0B1220; outline: none; }
-.tip::after {
-  content: attr(data-tip); position: absolute; top: calc(100% + 8px); left: -12px; z-index: 50; width: 270px;
+.tip-bubble {
+  display: none; position: absolute; top: calc(100% + 8px); left: -12px; z-index: 50; width: 270px;
   padding: 8px 11px; border-radius: 8px; background: #0A101D; color: var(--text); border: 2px solid var(--cyan);
   font: 400 12px/1.45 var(--sans); letter-spacing: 0; text-transform: none; text-align: left; white-space: normal;
-  box-shadow: 0 4px 0 rgba(0,0,0,.45); opacity: 0; pointer-events: none; transition: opacity .12s;
+  box-shadow: 0 4px 0 rgba(0,0,0,.45); pointer-events: none;
 }
-.tip.left::after { left: auto; right: -12px; }
-.tip:hover::after, .tip:focus::after { opacity: 1; }
+.tip.left .tip-bubble { left: auto; right: -12px; }
+.tip:hover .tip-bubble, .tip:focus .tip-bubble { display: block; }

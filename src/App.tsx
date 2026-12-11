@@ -148,7 +148,7 @@ export default function App() {
               <div className="big">{formatBytes(summary.total)}</div>
               <div className="muted">{summary.files.toLocaleString()} files · {summary.folders.toLocaleString()} folders · {summary.seconds.toFixed(1)} s{summary.cancelled ? " · cancelled (partial)" : ""}</div>
               {summary.cloudBytes > 0 && <div className="muted">{formatBytes(summary.cloudBytes)} more is in the cloud only <Tip align="left" text="OneDrive or Google Drive files that show in Explorer but are stored online. They use no space on this disk." /></div>}
-              {summary.unreadable > 0 && <div className="muted">{summary.unreadable.toLocaleString()} items could not be read <Tip align="left" text="Windows did not allow access (usually system or other users' folders). Their size is not counted." /></div>}
+              {summary.unreadable > 0 && <div className="muted">{summary.unreadable.toLocaleString()} {summary.unreadable === 1 ? "item" : "items"} could not be read <Tip align="left" text="Windows did not allow access (usually system or other users' folders). Their size is not counted." /></div>}
             </div>
 
             <div className="card">
