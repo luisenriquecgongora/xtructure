@@ -1,0 +1,209 @@
+import { useCallback, useEffect, useState } from "react";
+import { api, FolderView, ScanProgress, Summary, Volume } from "./api";
+import { Treemap } from "./TreemapView";
+import { ago, FAMILY_COLORS, familyOf, formatBytes, percent } from "./format";
+
+type Phase = { kind: "idle" } | { kind: "scanning"; path: string; progress: ScanProgress | null } | { kind: "done" };
+
+export default function App() {
+  const [volumes, setVolumes] = useState<Volume[]>([]);
+  const [home, setHome] = useState<string | null>(null);
+  const [customPath, setCustomPath] = useState("");
+  const [phase, setPhase] = useState<Phase>({ kind: "idle" });
+  const [summary, setSummary] = useState<Summary | null>(null);
+  const [view, setView] = useState<FolderView | null>(null);
+  const [error, setError] = useState("");
+
+  const open = useCallback((id: number) => {
+    api.folder(id).then(setView).catch(e => setError(String(e?.message || e)));
+  }, []);
+  const reveal = useCallback((path: string) => {
+    api.reveal(path).catch(e => setError(String(e?.message || e)));
+  }, []);
+
+  useEffect(() => {
+    api.listVolumes().then(setVolumes).catch(() => {});
+    api.homeFolder().then(setHome).catch(() => {});
+    api.scanSummary().then(s => { if (s) { setSummary(s); setPhase({ kind: "done" }); open(0); } }).catch(() => {});
+    const offs = [
+      api.onProgress(p => setPhase(ph => (ph.kind === "scanning" ? { ...ph, progress: p } : ph))),
+      api.onDone(s => { setSummary(s); setPhase({ kind: "done" }); open(0); }),
+    ];
+    return () => { offs.forEach(o => o.then(f => f())); };
+  }, [open]);
+
+  async function scan(path: string) {
+    setError("");
+    try {
+      await api.startScan(path);
+      setPhase({ kind: "scanning", path, progress: null });
+    } catch (e: any) {
+      setError(String(e?.message || e));
+    }
+  }
+
+  const scanning = phase.kind === "scanning";
+  return (
+    <div className="app">
+      <header className="top">
+        <div className="brand">XTRUCTURE</div>
+        <div className="scan-controls">
+          {volumes.map(v => (
+            <button key={v.mount} disabled={scanning} onClick={() => scan(v.mount)} title={`${formatBytes(v.total - v.free)} used of ${formatBytes(v.total)}`}>
+              Scan {v.mount.replace(/\\$/, "")}
+            </button>
+          ))}
+          {home && <button disabled={scanning} onClick={() => scan(home)} title={home}>Scan my home folder</button>}
+          <input className="path-input" placeholder="…or type a folder path" value={customPath} onChange={e => setCustomPath(e.target.value)} onKeyDown={e => { if (e.key === "Enter" && customPath.trim()) scan(customPath.trim()); }} />
+          {scanning ? <button className="danger" onClick={() => api.cancelScan()}>Cancel</button> : <button className="primary" disabled={!customPath.trim()} onClick={() => scan(customPath.trim())}>Scan</button>}
+        </div>
+      </header>
+
+      {error && <div className="error-bar">{error} <button className="ghost" onClick={() => setError("")}>×</button></div>}
+
+      {scanning && (
+        <div className="progress">
+          <div className="progress-line">Scanning <b>{phase.path}</b> · {phase.progress ? `${phase.progress.files.toLocaleString()} files · ${phase.progress.folders.toLocaleString()} folders · ${formatBytes(phase.progress.bytes)}` : "starting…"}</div>
+          <div className="progress-current mono">{phase.progress?.current}</div>
+          <div className="progress-bar"><div className="progress-fill" /></div>
+        </div>
+      )}
+
+      {!summary && !scanning && <Welcome volumes={volumes} onScan={scan} home={home} />}
+
+      {summary && view && (
+        <main className="layout">
+          <section className="left">
+            <Trail view={view} onOpen={open} />
+            <div className="folder-head">
+              <div className="folder-size">{formatBytes(view.folder.size)}</div>
+              <div className="muted">{view.folder.files.toLocaleString()} files · changed {ago(view.folder.newest) || "—"}</div>
+              {view.folder.cloudBytes > 0 && <div className="muted">+ {formatBytes(view.folder.cloudBytes)} online-only (not on this disk)</div>}
+              {view.unreadable && <div className="warn">Could not read this folder (permission).</div>}
+            </div>
+            <ul className="folder-list">
+              {view.folders.map(f => (
+                <li key={f.id} onClick={() => open(f.id)} onContextMenu={e => { e.preventDefault(); reveal(f.path); }} title={`${f.path}\nRight-click to show in Explorer`}>
+                  <div className="row"><span className="name">📁 {f.name}</span><span className="size">{formatBytes(f.size)}</span></div>
+                  <div className="bar"><div style={{ width: percent(f.size, view.folder.size || 1).replace("<0.1%", "0%") }} /></div>
+                </li>
+              ))}
+              {view.files.map(f => (
+                <li key={`f-${f.name}`} className="file" onContextMenu={e => { e.preventDefault(); reveal(`${view.folder.path.replace(/[\\/]+$/, "")}\\${f.name}`); }}>
+                  <div className="row"><span className="name"><i className="dot" style={{ background: FAMILY_COLORS[familyOf(f.name)] }} />{f.name}</span><span className="size">{formatBytes(f.size)}</span></div>
+                </li>
+              ))}
+              {view.smallFiles > 0 && <li className="file muted"><div className="row"><span className="name">{view.smallFiles.toLocaleString()} smaller files</span><span className="size">{formatBytes(view.smallBytes)}</span></div></li>}
+            </ul>
+          </section>
+
+          <section className="center">
+            <Treemap view={view} onOpen={open} onReveal={reveal} />
+            <Legend />
+          </section>
+
+          <aside className="right">
+            <div className="card">
+              <div className="card-title">This scan</div>
+              <div className="big">{formatBytes(summary.total)}</div>
+              <div className="muted">{summary.files.toLocaleString()} files · {summary.folders.toLocaleString()} folders · {summary.seconds.toFixed(1)} s{summary.cancelled ? " · cancelled (partial)" : ""}</div>
+              {summary.cloudBytes > 0 && <div className="muted">{formatBytes(summary.cloudBytes)} more is online-only</div>}
+              {summary.unreadable > 0 && <div className="muted">{summary.unreadable.toLocaleString()} items could not be read</div>}
+            </div>
+
+            <div className="card">
+              <div className="card-title">Top 10 · where the space is</div>
+              <ol className="top10">
+                {summary.heavy.map(h => (
+                  <li key={h.id} onClick={() => open(h.id)} onContextMenu={e => { e.preventDefault(); reveal(h.path); }} title={`${h.path}\nClick to open · right-click to show in Explorer`}>
+                    <div className="row"><span className="name">{h.name}</span><span className="size">{formatBytes(h.size)}</span></div>
+                    <div className="sub mono">{h.path}</div>
+                    <div className="sub">{percent(h.size, summary.total)} · changed {ago(h.newest) || "—"}</div>
+                  </li>
+                ))}
+              </ol>
+            </div>
+
+            <div className="card">
+              <div className="card-title">Biggest files</div>
+              <ul className="files">
+                {summary.topFiles.slice(0, 10).map(f => (
+                  <li key={f.path} onClick={() => open(f.folderId)} onContextMenu={e => { e.preventDefault(); reveal(f.path); }} title={`${f.path}\nClick to open its folder · right-click to show in Explorer`}>
+                    <div className="row"><span className="name"><i className="dot" style={{ background: FAMILY_COLORS[familyOf(f.name)] }} />{f.name}</span><span className="size">{formatBytes(f.size)}</span></div>
+                  </li>
+                ))}
+              </ul>
+            </div>
+
+            <div className="card">
+              <div className="card-title">By file type</div>
+              {summary.byExt.slice(0, 8).map(([ext, size]) => (
+                <div key={ext} className="row small"><span><i className="dot" style={{ background: FAMILY_COLORS[familyOf(`x.${ext}`)] }} />.{ext || "(none)"}</span><span>{formatBytes(size)}</span></div>
+              ))}
+            </div>
+
+            <div className="card">
+              <div className="card-title">By last change</div>
+              <AgeBar summary={summary} />
+            </div>
+          </aside>
+        </main>
+      )}
+    </div>
+  );
+}
+
+function Welcome({ volumes, onScan, home }: { volumes: Volume[]; onScan: (p: string) => void; home: string | null }) {
+  return (
+    <div className="welcome">
+      <h1>See what fills your disk.</h1>
+      <p className="muted">XTRUCTURE only reads: nothing is moved or deleted. Pick a drive or your home folder.</p>
+      <div className="volumes">
+        {volumes.map(v => {
+          const used = v.total - v.free;
+          return (
+            <button key={v.mount} className="volume" onClick={() => onScan(v.mount)}>
+              <div className="row"><b>{v.mount}</b><span className="muted">{v.name}</span></div>
+              <div className="bar big"><div style={{ width: percent(used, v.total || 1).replace("<0.1%", "0%"), background: v.free / (v.total || 1) < 0.05 ? "var(--red)" : undefined }} /></div>
+              <div className="muted">{formatBytes(used)} used · <b>{formatBytes(v.free)} free</b> of {formatBytes(v.total)}</div>
+            </button>
+          );
+        })}
+        {home && <button className="volume" onClick={() => onScan(home)}><b>My home folder</b><div className="muted mono">{home}</div></button>}
+      </div>
+    </div>
+  );
+}
+
+function Trail({ view, onOpen }: { view: FolderView; onOpen: (id: number) => void }) {
+  return (
+    <nav className="trail">
+      {view.trail.map(t => (
+        <span key={t.id}><button className="link" onClick={() => onOpen(t.id)}>{t.name}</button><span className="sep">›</span></span>
+      ))}
+      <b>{view.folder.name}</b>
+    </nav>
+  );
+}
+
+function AgeBar({ summary }: { summary: Summary }) {
+  const a = summary.byAge;
+  const total = a.month + a.halfYear + a.year + a.older || 1;
+  const parts: [string, number, string][] = [
+    ["Last 30 days", a.month, "#2F7A4F"],
+    ["1–6 months", a.halfYear, "#2F5DA9"],
+    ["6–12 months", a.year, "#CA8A04"],
+    ["Over a year", a.older, "#B42318"],
+  ];
+  return (
+    <div>
+      <div className="stack">{parts.map(([l, v, c]) => <div key={l} style={{ width: `${(v / total) * 100}%`, background: c }} title={`${l}: ${formatBytes(v)}`} />)}</div>
+      {parts.map(([l, v, c]) => <div key={l} className="row small"><span><i className="dot" style={{ background: c }} />{l}</span><span>{formatBytes(v)}</span></div>)}
+    </div>
+  );
+}
+
+function Legend() {
+  const items: [string, string][] = [["Folder", FAMILY_COLORS.folder], ["Video", FAMILY_COLORS.video], ["Audio", FAMILY_COLORS.audio], ["Image", FAMILY_COLORS.image], ["Archive / installer", FAMILY_COLORS.archive], ["Code / build", FAMILY_COLORS.code], ["Program", FAMILY_COLORS.binary], ["Disk image / DB / log", FAMILY_COLORS.disk], ["Document", FAMILY_COLORS.document], ["Small files", FAMILY_COLORS.small]];
+  return <div className="legend">{items.map(([l, c]) => <span key={l}><i className="dot" style={{ background: c }} />{l}</span>)}</div>;
+}
