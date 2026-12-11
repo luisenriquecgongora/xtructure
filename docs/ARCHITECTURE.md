@@ -1,0 +1,47 @@
+# Architecture
+
+XTRUCTURE is a Tauri v2 app: a Rust backend that scans the disk, and a React UI that
+draws the result. The backend only **reads** the disk.
+
+## Colour legend
+
+| Colour | Meaning | Mermaid class |
+| :--- | :--- | :--- |
+| Blue | Our code: UI and backend | `classDef ours fill:#dbeafe,stroke:#2563eb,color:#1e3a8a` |
+| Purple | Inputs: user actions, the disk | `classDef input fill:#ede9fe,stroke:#7c3aed,color:#3b0764` |
+| Yellow | Checks and decisions | `classDef gate fill:#fef9c3,stroke:#ca8a04,color:#713f12` |
+| Green | Outputs and stored results | `classDef output fill:#dcfce7,stroke:#16a34a,color:#14532d` |
+| Grey | External systems we do not own | `classDef external fill:#f3f4f6,stroke:#6b7280,color:#374151` |
+
+## Parts and data flow
+
+```mermaid
+flowchart LR
+    user["Pick a drive or folder"]:::input --> ui["React UI<br/>src/App.tsx"]:::ours
+    ui -->|start_scan| main["Tauri commands<br/>src-tauri/src/main.rs"]:::ours
+    main --> scan["Parallel scan<br/>src-tauri/src/scan.rs"]:::ours
+    disk["Disk (read only)"]:::input --> scan
+    scan --> kind{"link? cloud-only?<br/>big file?"}:::gate
+    kind --> tree["Folder tree in memory<br/>DirNode arena"]:::output
+    main -.scan-progress every 200 ms.-> ui
+    tree --> ins["Views<br/>src-tauri/src/insights.rs"]:::ours
+    ins -->|scan-done: summary, top 10| ui
+    ui -->|folder id| ins
+    ui --> tm["Treemap layout<br/>src/treemap.ts"]:::ours
+    ui -->|reveal| fm["Explorer / Finder"]:::external
+    classDef ours fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
+    classDef input fill:#ede9fe,stroke:#7c3aed,color:#3b0764
+    classDef gate fill:#fef9c3,stroke:#ca8a04,color:#713f12
+    classDef output fill:#dcfce7,stroke:#16a34a,color:#14532d
+    classDef external fill:#f3f4f6,stroke:#6b7280,color:#374151
+```
+
+## Parts
+
+| Part | Files | How it works |
+| :--- | :--- | :--- |
+| Scan | `src-tauri/src/scan.rs` | One worker per CPU (2–16) takes folders from a shared queue, lists each with `read_dir` (on Windows the size and attributes come from the listing itself, so no extra disk read per file), and pushes subfolders back on the queue. Folders are nodes in one `Vec<DirNode>`; a child is always created after its parent, so `roll_up` adds totals in one backward pass. Files of at least 1 MB are kept by name; smaller ones are summed per folder, which keeps a 3-million-file drive small in memory. Symlinks and junctions are skipped. Files with the offline / recall-on-access attributes are online-only cloud placeholders: summed as `cloud_bytes`, not as size. Per-worker stats (biggest 50 files, bytes per extension, bytes per age bucket) are merged at the end. Cancel sets a flag every worker checks. |
+| Views | `src-tauri/src/insights.rs` | `folder_view(id)`: a folder's child folders (biggest first), its big files, the sum of its small files, and its trail back to the scan root. `heavy_folders`: a folder is *heavy* when its biggest child folder holds less than 60 % of it (so the space is spread over its own contents, not just passed down from one child) and it holds at most 8 % of the whole scan (broader folders, like a home folder spread over AppData, Music and code, are opened rather than listed); the top 10 are the biggest heavy folders that do not contain one another. `summary`: totals, top 10, top 20 files, top 12 extensions, age buckets. |
+| Commands | `src-tauri/src/main.rs` | `xtructure --scan <folder>` scans without a window and prints the summary as JSON. `list_volumes` (sysinfo), `home_folder`, `start_scan` (background thread; a ticker emits `scan-progress` every 200 ms; `scan-done` carries the summary; a newer scan replaces an older one), `cancel_scan`, `scan_summary`, `folder`, `reveal` (Explorer `/select`, Finder `open -R`, or `xdg-open`). |
+| Treemap | `src/treemap.ts`, `src/TreemapView.tsx` | Squarified layout (Bruls, Huizing & van Wijk 2000): blocks are as square as possible so small ones stay readable. At most 80 blocks are drawn; the rest fold into one "N more items" block. Folders are blue; files are coloured by type family (`src/format.ts`). |
+| Screen | `src/App.tsx` | Left: trail, folder size and list with bars. Centre: treemap and legend. Right: scan totals, Top 10, biggest files, by type, by last change. Right-click any folder or file shows it in the file manager. |

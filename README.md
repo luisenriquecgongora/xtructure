@@ -1,0 +1,51 @@
+# XTRUCTURE
+
+**See what fills your disk, how it grows, and what you can safely clean.**
+
+XTRUCTURE is a free, source-available desktop app for Windows (macOS next). It scans a
+drive or folder, draws it as a treemap, and points at the **top 10 places where the space
+actually is**, not just "C:\Users is big".
+
+> Status: phase 1 of 5 (scan, treemap, top 10). See [docs/RESEARCH.md](docs/RESEARCH.md)
+> for the state of the art and the plan.
+
+## What it does today
+- **Fast, read-only scan** of a drive or any folder, using every CPU core. Nothing on disk is
+  changed. Symlinks and junctions are not followed, so nothing is counted twice.
+- **Treemap** of the open folder: folders in blue, big files coloured by type (video,
+  audio, images, archives and installers, code and build output, programs, disk images and
+  databases, documents). Click a folder to go in; right-click anything to show it in Explorer.
+- **Top 10 · where the space is**: the biggest folders whose space is spread over their own
+  contents rather than one child folder, never listing a folder and its parent.
+- **Biggest files**, **by file type**, and **by last change** (30 days, 6 months, a year, older).
+- **Online-only cloud files** (OneDrive / Google Drive placeholders) are counted apart: they
+  look local but take no space on this disk.
+
+## Roadmap
+1. **Scan, treemap, top 10**: done.
+2. **History**: a snapshot per scan in SQLite; growth chart; "what grew this week".
+3. **Cleanup advisor**: rules for known reclaimable space (build folders of idle projects,
+   package-manager caches, temp files, Windows component store, old installers), each with
+   its size, risk and exact command; preview first, Recycle Bin only, never automatic.
+4. **Speed and memory**: NTFS MFT fast scan when run as administrator, scheduled scans, live
+   RAM/CPU by program recorded next to disk history.
+5. **macOS** and signed releases on GitHub.
+
+## Build from source
+Requirements: Node 20+, Rust (stable), and the [Tauri v2 prerequisites](https://v2.tauri.app/start/prerequisites/).
+
+```bash
+npm install
+npm run tauri dev        # run the app
+npm test                 # UI tests
+python scripts/verify.py # everything CI runs
+```
+
+## Contributing
+Read [AGENTS.md](AGENTS.md) (conventions) and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
+(how it fits together). Pull requests welcome.
+
+## License
+[PolyForm Shield 1.0.0](LICENSE): you may use, study, change and share XTRUCTURE, for
+personal or business use, but not to build a product that competes with it. It is
+source-available rather than OSI open source.
