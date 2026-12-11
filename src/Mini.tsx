@@ -1,58 +1,60 @@
-// The mini window: a small always-on-top HUD, like a game minimap. Free space per
-// drive, the last scan's top 5, and buttons to rescan or expand to the full window.
+// The mini bar: a thin always-on-top strip across the top of the screen (about 3 %
+// of its height, see mini_bar_rect in main.rs). One line, most important first:
+// free space per drive, the top 3 from the last scan, what changed this week,
+// then Rescan and Expand. Drag the empty part to move it.
 import { useEffect, useState } from "react";
 import { api, Summary, Volume } from "./api";
-import { formatBytes, percent } from "./format";
+import { formatBytes } from "./format";
+
+const WEEK_SECS = 7 * 86400;
 
 export default function Mini() {
   const [volumes, setVolumes] = useState<Volume[]>([]);
   const [summary, setSummary] = useState<Summary | null>(null);
   const [scanning, setScanning] = useState(false);
-  const [doneAt, setDoneAt] = useState<number | null>(null);
-  const [, tick] = useState(0);
 
   useEffect(() => {
     const refresh = () => api.listVolumes().then(setVolumes).catch(() => {});
     refresh();
-    api.scanSummary().then(s => { if (s) { setSummary(s); setDoneAt(Date.now()); } }).catch(() => {});
-    const t = setInterval(() => { refresh(); tick(x => x + 1); }, 30_000);
+    api.scanSummary().then(s => s && setSummary(s)).catch(() => {});
+    const t = setInterval(refresh, 30_000);
     const offs = [
       api.onStarted(() => setScanning(true)),
-      api.onDone(s => { setSummary(s); setScanning(false); setDoneAt(Date.now()); refresh(); }),
+      api.onDone(s => { setSummary(s); setScanning(false); refresh(); }),
     ];
     return () => { clearInterval(t); offs.forEach(o => o.then(f => f())); };
   }, []);
 
-  const mins = doneAt ? Math.round((Date.now() - doneAt) / 60000) : null;
+  const now = Date.now() / 1000;
+  const thisWeek = summary?.heavy.filter(h => h.newest && now - h.newest < WEEK_SECS).length ?? 0;
   return (
-    <div className="mini">
-      <div className="mini-head">
-        <span className="brand">XTRUCTURE</span>
-        <button className="mini-expand" onClick={() => api.expandMain()} title="Open the full window">⤢ Expand</button>
-      </div>
+    <div className="mini-bar" data-tauri-drag-region>
+      <span className="brand" data-tauri-drag-region>XTRUCTURE</span>
       {volumes.map(v => {
+        const used = (v.total - v.free) / (v.total || 1);
         const low = v.free / (v.total || 1) < 0.05;
         return (
-          <div key={v.mount} className="mini-vol">
-            <div className="row"><b>{v.mount}</b><span className={low ? "low" : ""}>{formatBytes(v.free)} free</span></div>
-            <div className="bar"><div style={{ width: percent(v.total - v.free, v.total || 1).replace("<0.1%", "0%"), background: low ? "var(--red)" : undefined }} /></div>
-          </div>
+          <span key={v.mount} className={`mb-vol${low ? " low" : ""}`} title={`${v.mount} ${formatBytes(v.free)} free of ${formatBytes(v.total)}`}>
+            <b>{v.mount.replace(/\\$/, "")}</b>
+            <span className="mb-meter"><span style={{ width: `${Math.round(used * 100)}%` }} /></span>
+            {formatBytes(v.free)} free
+          </span>
         );
       })}
-      <div className="mini-title">Top 5 {summary ? `· ${summary.root}` : ""}</div>
+      <span className="mb-sep" />
       {summary ? (
-        <ol className="mini-top">
-          {summary.heavy.slice(0, 5).map(h => (
-            <li key={h.id} title={h.path} onClick={() => api.reveal(h.path).catch(() => {})}>
-              <span className="name">{h.name}</span><span className="size">{formatBytes(h.size)}</span>
-            </li>
+        <span className="mb-top" data-tauri-drag-region>
+          {summary.heavy.slice(0, 3).map((h, i) => (
+            <span key={h.id} className="mb-item" title={h.path} onClick={() => api.reveal(h.path).catch(() => {})}>
+              {i + 1}. {h.name} <i>{formatBytes(h.size)}</i>
+            </span>
           ))}
-        </ol>
-      ) : <div className="muted small">No scan yet.</div>}
-      <div className="mini-foot">
-        <span className="muted">{scanning ? "Scanning…" : mins == null ? "" : mins < 1 ? "Scanned just now" : `Scanned ${mins} min ago`}</span>
-        <button disabled={scanning || !summary} onClick={() => { setScanning(true); api.rescan().catch(() => setScanning(false)); }}>↻ Rescan</button>
-      </div>
+          {thisWeek > 0 && <span className="mb-week" title="Heavy folders changed in the last 7 days">🏗 {thisWeek} this week</span>}
+        </span>
+      ) : <span className="mb-muted" data-tauri-drag-region>{scanning ? "Scanning…" : "No scan yet"}</span>}
+      <span className="mb-fill" data-tauri-drag-region />
+      <button disabled={scanning || !summary} onClick={() => { setScanning(true); api.rescan().catch(() => setScanning(false)); }} title="Scan the same folder again">{scanning ? "…" : "↻"}</button>
+      <button className="mb-expand" onClick={() => api.expandMain()} title="Open the full window">⤢</button>
     </div>
   );
 }
