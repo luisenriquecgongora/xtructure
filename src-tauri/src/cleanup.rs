@@ -344,8 +344,10 @@ mod tests {
 
     #[test]
     fn project_names_skip_generic_folders() {
-        assert_eq!(project_name(Path::new(r"C:\code\jefecito\src-tauri\target")), "jefecito/src-tauri");
-        assert_eq!(project_name(Path::new(r"C:\code\yapper\node_modules")), "yapper");
+        // Built from parts so the separator is right on every OS.
+        let path = |parts: &[&str]| parts.iter().collect::<PathBuf>();
+        assert_eq!(project_name(&path(&["code", "jefecito", "src-tauri", "target"])), "jefecito/src-tauri");
+        assert_eq!(project_name(&path(&["code", "yapper", "node_modules"])), "yapper");
     }
 
     #[test]

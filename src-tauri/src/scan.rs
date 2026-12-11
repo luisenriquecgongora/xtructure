@@ -139,7 +139,8 @@ fn secs(t: std::io::Result<SystemTime>) -> i64 {
 pub enum Kind {
     Dir,
     File,
-    /// Online-only cloud placeholder: no bytes on this disk.
+    /// Online-only cloud placeholder: no bytes on this disk. Only detected on Windows.
+    #[cfg_attr(not(windows), allow(dead_code))]
     CloudFile,
     /// Symlink or junction: not followed.
     Skip,
