@@ -280,20 +280,57 @@ fn rescan(app: tauri::AppHandle, state: State<'_, AppState>) -> Result<(), ApiEr
     start_scan(app, state, root)
 }
 
-/// Width of the mini bar: as thin as its content allows (a drive meter and a
-/// two-line size such as "63" over "GB").
-pub const MINI_BAR_WIDTH: f64 = 42.0;
+/// Default width of the mini bar: as thin as its content allows. The user can drag
+/// its edge between MINI_MIN_WIDTH and MINI_MAX_WIDTH (wider shows folder names).
+pub const MINI_BAR_WIDTH: f64 = 34.0;
+pub const MINI_MIN_WIDTH: f64 = 28.0;
+pub const MINI_MAX_WIDTH: f64 = 240.0;
+const MINI_MIN_HEIGHT: f64 = 240.0;
 
-/// Size and place of the mini bar: a thin, tall column on the right edge of the
-/// screen, MINI_BAR_WIDTH wide and 72 % of the screen height, centred vertically so
-/// it clears the taskbar. Logical pixels: (x, y, width, height).
+/// Size and place of the mini bar the first time: a thin, tall column on the right
+/// edge of the screen, MINI_BAR_WIDTH wide and 72 % of the screen height, centred
+/// vertically so it clears the taskbar. Logical pixels: (x, y, width, height).
 pub fn mini_bar_rect(screen_w: f64, screen_h: f64) -> (f64, f64, f64, f64) {
     let w = MINI_BAR_WIDTH.min(screen_w);
     let h = (screen_h * 0.72).round();
     (screen_w - w, ((screen_h - h) / 2.0).round(), w, h)
 }
 
-/// Shows the mini bar (always on top, no frame) and hides the main window.
+/// Where the user last left the mini bar (logical pixels), saved in mini.json.
+#[derive(Serialize, serde::Deserialize, Clone, Copy, Debug, PartialEq)]
+pub struct MiniPlace {
+    pub x: f64,
+    pub y: f64,
+    pub w: f64,
+    pub h: f64,
+}
+
+/// Keeps a saved place usable on the current screen: width and height within
+/// limits, and the whole bar on screen (screens change between sessions).
+pub fn clamp_place(p: MiniPlace, screen_w: f64, screen_h: f64) -> MiniPlace {
+    let w = p.w.clamp(MINI_MIN_WIDTH, MINI_MAX_WIDTH.min(screen_w));
+    let h = p.h.clamp(MINI_MIN_HEIGHT.min(screen_h), screen_h);
+    MiniPlace { x: p.x.clamp(0.0, screen_w - w), y: p.y.clamp(0.0, screen_h - h), w, h }
+}
+
+fn mini_file(app: &tauri::AppHandle) -> Option<PathBuf> {
+    app.path().app_data_dir().ok().map(|d| d.join("mini.json"))
+}
+
+fn save_mini_place(app: &tauri::AppHandle, win: &tauri::WebviewWindow) {
+    let (Ok(pos), Ok(size), Ok(scale)) = (win.outer_position(), win.inner_size(), win.scale_factor()) else { return };
+    let (pos, size) = (pos.to_logical::<f64>(scale), size.to_logical::<f64>(scale));
+    if let Some(f) = mini_file(app) {
+        if let Some(dir) = f.parent() {
+            let _ = std::fs::create_dir_all(dir);
+        }
+        let place = MiniPlace { x: pos.x, y: pos.y, w: size.width, h: size.height };
+        let _ = std::fs::write(f, serde_json::to_string(&place).unwrap_or_default());
+    }
+}
+
+/// Shows the mini bar (always on top, no frame) and hides the main window. It opens
+/// where the user left it, or on the right edge the first time.
 /// Async on purpose: building a window inside a synchronous command deadlocks on
 /// Windows (the window appears but its page never loads and the command never returns).
 #[tauri::command]
@@ -310,17 +347,36 @@ async fn open_mini(app: tauri::AppHandle) -> Result<(), ApiError> {
                     (s.width, s.height)
                 })
                 .unwrap_or((1920.0, 1080.0));
-            let (x, y, w, h) = mini_bar_rect(sw, sh);
-            tauri::WebviewWindowBuilder::new(&app, "mini", tauri::WebviewUrl::App("index.html".into()))
+            let saved = mini_file(&app)
+                .and_then(|f| std::fs::read_to_string(f).ok())
+                .and_then(|t| serde_json::from_str::<MiniPlace>(&t).ok());
+            let place = match saved {
+                Some(p) => clamp_place(p, sw, sh),
+                None => {
+                    let (x, y, w, h) = mini_bar_rect(sw, sh);
+                    MiniPlace { x, y, w, h }
+                }
+            };
+            let win = tauri::WebviewWindowBuilder::new(&app, "mini", tauri::WebviewUrl::App("index.html".into()))
                 .title("XTRUCTURE mini")
-                .inner_size(w, h)
-                .position(x, y)
+                .inner_size(place.w, place.h)
+                .position(place.x, place.y)
+                .min_inner_size(MINI_MIN_WIDTH, MINI_MIN_HEIGHT.min(sh))
+                .max_inner_size(MINI_MAX_WIDTH, sh)
                 .decorations(false)
-                .resizable(false)
+                .resizable(true)
                 .skip_taskbar(true)
                 .always_on_top(true)
                 .build()
-                .map_err(|e| ApiError::from(e.to_string()))?
+                .map_err(|e| ApiError::from(e.to_string()))?;
+            // Remember where the user drags or resizes it.
+            let (app2, win2) = (app.clone(), win.clone());
+            win.on_window_event(move |e| {
+                if matches!(e, tauri::WindowEvent::Moved(_) | tauri::WindowEvent::Resized(_)) {
+                    save_mini_place(&app2, &win2);
+                }
+            });
+            win
         }
     };
     mini.show().map_err(|e| ApiError::from(e.to_string()))?;
@@ -331,7 +387,6 @@ async fn open_mini(app: tauri::AppHandle) -> Result<(), ApiError> {
     Ok(())
 }
 
-/// Brings the full window back and hides the mini one.
 #[tauri::command]
 fn expand_main(app: tauri::AppHandle) -> Result<(), ApiError> {
     if let Some(main) = app.get_webview_window("main") {
@@ -407,6 +462,16 @@ fn main() {
             let dir = app.path().app_data_dir().ok();
             *state.data_dir.lock().unwrap() = dir.clone();
             start_memory_sampler(app.handle().clone(), state.memory.clone(), dir.map(|d| monitor::history_file(&d)));
+            // XTRUCTURE starts as the mini bar; the main window (hidden in
+            // tauri.conf.json) appears with Expand, or if the bar cannot open.
+            let handle = app.handle().clone();
+            tauri::async_runtime::spawn(async move {
+                if open_mini(handle.clone()).await.is_err() {
+                    if let Some(main) = handle.get_webview_window("main") {
+                        let _ = main.show();
+                    }
+                }
+            });
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![list_volumes, home_folder, start_scan, cancel_scan, scan_summary, folder, city, find_cleanup, clean, memory_now, memory_history, memory_alerts, unload_model, rescan, open_mini, expand_main, reveal])
@@ -416,15 +481,25 @@ fn main() {
 
 #[cfg(test)]
 mod tests {
-    use super::mini_bar_rect;
+    use super::{clamp_place, mini_bar_rect, MiniPlace, MINI_MAX_WIDTH, MINI_MIN_WIDTH};
 
     #[test]
     fn the_mini_bar_is_a_thin_tall_column_on_the_right() {
         let (x, y, w, h) = mini_bar_rect(1920.0, 1080.0);
-        assert_eq!(w, 42.0, "as thin as its content, whatever the screen");
-        assert_eq!(x, 1920.0 - 42.0, "flush with the right edge");
+        assert_eq!(w, 34.0, "as thin as its content, whatever the screen");
+        assert_eq!(x, 1920.0 - 34.0, "flush with the right edge");
         assert_eq!(h, 778.0, "72 % of 1080");
         assert_eq!(y, 151.0, "centred vertically");
-        assert_eq!(mini_bar_rect(3840.0, 2160.0).2, 42.0);
+        assert_eq!(mini_bar_rect(3840.0, 2160.0).2, 34.0);
     }
+
+    #[test]
+    fn a_saved_place_is_kept_on_screen_and_within_limits() {
+        let p = |x, y, w, h| MiniPlace { x, y, w, h };
+        assert_eq!(clamp_place(p(100.0, 50.0, 120.0, 600.0), 1920.0, 1080.0), p(100.0, 50.0, 120.0, 600.0), "a fine place is kept");
+        assert_eq!(clamp_place(p(3000.0, 900.0, 34.0, 600.0), 1920.0, 1080.0), p(1886.0, 480.0, 34.0, 600.0), "pulled back from a bigger old screen");
+        assert_eq!(clamp_place(p(0.0, 0.0, 5.0, 50.0), 1920.0, 1080.0).w, MINI_MIN_WIDTH);
+        assert_eq!(clamp_place(p(0.0, 0.0, 999.0, 50.0), 1920.0, 1080.0), p(0.0, 0.0, MINI_MAX_WIDTH, 240.0));
+    }
+
 }
