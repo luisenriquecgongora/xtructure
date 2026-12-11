@@ -4,9 +4,12 @@ import { Treemap } from "./TreemapView";
 import { CityView } from "./CityView";
 import { CleanupView } from "./CleanupView";
 import { ago, FAMILY_COLORS, familyOf, formatBytes, percent } from "./format";
+import { CraneLogo } from "./Logo";
+import { Tip } from "./Tip";
 
 type ViewMode = "classic" | "city";
-const VIEW_KEY = "xtructure.view";
+// New key: City is now the default, so an older saved "classic" does not hide it.
+const VIEW_KEY = "xtructure.view.v2";
 
 type Phase = { kind: "idle" } | { kind: "scanning"; path: string; progress: ScanProgress | null } | { kind: "done" };
 
@@ -18,7 +21,7 @@ export default function App() {
   const [summary, setSummary] = useState<Summary | null>(null);
   const [view, setView] = useState<FolderView | null>(null);
   const [error, setError] = useState("");
-  const [mode, setMode] = useState<ViewMode>(() => (localStorage.getItem(VIEW_KEY) === "city" ? "city" : "classic"));
+  const [mode, setMode] = useState<ViewMode>(() => (localStorage.getItem(VIEW_KEY) === "classic" ? "classic" : "city"));
   const [city, setCity] = useState<CityData | null>(null);
   const [cleaning, setCleaning] = useState(false);
   const chooseMode = (m: ViewMode) => { setMode(m); localStorage.setItem(VIEW_KEY, m); };
@@ -62,21 +65,21 @@ export default function App() {
   return (
     <div className="app">
       <header className="top">
-        <div className="brand">XTRUCTURE</div>
+        <div className="brand"><CraneLogo size={30} /><span>XTRUCTURE</span></div>
         <div className="scan-controls">
           {volumes.map(v => (
             <button key={v.mount} disabled={scanning} onClick={() => scan(v.mount)} title={`${formatBytes(v.total - v.free)} used of ${formatBytes(v.total)}`}>
               Scan {v.mount.replace(/\\$/, "")}
             </button>
           ))}
-          {home && <button disabled={scanning} onClick={() => scan(home)} title={home}>Scan my home folder</button>}
+          {home && <button disabled={scanning} onClick={() => scan(home)} title={`Scan ${home}`}>Scan my home folder</button>}
           <input className="path-input" placeholder="…or type a folder path" value={customPath} onChange={e => setCustomPath(e.target.value)} onKeyDown={e => { if (e.key === "Enter" && customPath.trim()) scan(customPath.trim()); }} />
           <div className="mode-switch" role="tablist" aria-label="View">
-            <button role="tab" aria-selected={mode === "classic"} className={mode === "classic" ? "on" : ""} onClick={() => chooseMode("classic")}>▦ Classic</button>
-            <button role="tab" aria-selected={mode === "city"} className={mode === "city" ? "on" : ""} onClick={() => chooseMode("city")}>🏙 City</button>
+            <button role="tab" aria-selected={mode === "city"} className={mode === "city" ? "on" : ""} onClick={() => chooseMode("city")} title="City: each folder is a building. Taller = bigger.">🏙 City</button>
+            <button role="tab" aria-selected={mode === "classic"} className={mode === "classic" ? "on" : ""} onClick={() => chooseMode("classic")} title="Map: a flat view where each rectangle's area matches its size">▦ Map</button>
           </div>
-          <button className={cleaning ? "on-yellow" : ""} onClick={() => setCleaning(c => !c)} title="Find caches and build output that can go to the Recycle Bin">🧹 Clean up</button>
-          <button onClick={() => api.openMini().catch(e => setError(String(e?.message || e)))} title="Small always-on-top window; Expand brings this one back">▭ Mini</button>
+          <button className={cleaning ? "on-yellow" : ""} onClick={() => setCleaning(c => !c)} title="Find files that are safe to remove (caches, old temp files, project build folders)">🧹 Clean up</button>
+          <button onClick={() => api.openMini().catch(e => setError(String(e?.message || e)))} title="Shrink to a thin bar at the top of the screen that stays on top. Its ⤢ button brings this window back.">▭ Mini bar</button>
           {scanning ? <button className="danger" onClick={() => api.cancelScan()}>Cancel</button> : <button className="primary" disabled={!customPath.trim()} onClick={() => scan(customPath.trim())}>Scan</button>}
         </div>
       </header>
@@ -85,8 +88,13 @@ export default function App() {
 
       {scanning && (
         <div className="progress">
-          <div className="progress-line">Scanning <b>{phase.path}</b> · {phase.progress ? `${phase.progress.files.toLocaleString()} files · ${phase.progress.folders.toLocaleString()} folders · ${formatBytes(phase.progress.bytes)}` : "starting…"}</div>
-          <div className="progress-current mono">{phase.progress?.current}</div>
+          <div className="progress-line"><span className="progress-tag">Building the city</span> <b>{phase.path}</b></div>
+          <div className="progress-stats">
+            <span><b>{(phase.progress?.files ?? 0).toLocaleString()}</b> files</span>
+            <span><b>{(phase.progress?.folders ?? 0).toLocaleString()}</b> folders</span>
+            <span><b>{formatBytes(phase.progress?.bytes ?? 0)}</b> found</span>
+          </div>
+          <div className="progress-current mono">{phase.progress?.current || "starting…"}</div>
           <div className="progress-bar"><div className="progress-fill" /></div>
         </div>
       )}
@@ -101,8 +109,8 @@ export default function App() {
             <Trail view={view} onOpen={open} />
             <div className="folder-head">
               <div className="folder-size">{formatBytes(view.folder.size)}</div>
-              <div className="muted">{view.folder.files.toLocaleString()} files · changed {ago(view.folder.newest) || "—"}</div>
-              {view.folder.cloudBytes > 0 && <div className="muted">+ {formatBytes(view.folder.cloudBytes)} online-only (not on this disk)</div>}
+              <div className="muted">{view.folder.files.toLocaleString()} files · last change {ago(view.folder.newest) || "unknown"}</div>
+              {view.folder.cloudBytes > 0 && <div className="muted">+ {formatBytes(view.folder.cloudBytes)} in the cloud only <Tip text="OneDrive or Google Drive files that show in Explorer but are stored online. They use no space on this disk until you open them." /></div>}
               {view.unreadable && <div className="warn">Could not read this folder (permission).</div>}
             </div>
             <ul className="folder-list">
@@ -136,21 +144,21 @@ export default function App() {
 
           <aside className="right">
             <div className="card">
-              <div className="card-title">This scan</div>
+              <div className="card-title">Scan results</div>
               <div className="big">{formatBytes(summary.total)}</div>
               <div className="muted">{summary.files.toLocaleString()} files · {summary.folders.toLocaleString()} folders · {summary.seconds.toFixed(1)} s{summary.cancelled ? " · cancelled (partial)" : ""}</div>
-              {summary.cloudBytes > 0 && <div className="muted">{formatBytes(summary.cloudBytes)} more is online-only</div>}
-              {summary.unreadable > 0 && <div className="muted">{summary.unreadable.toLocaleString()} items could not be read</div>}
+              {summary.cloudBytes > 0 && <div className="muted">{formatBytes(summary.cloudBytes)} more is in the cloud only <Tip align="left" text="OneDrive or Google Drive files that show in Explorer but are stored online. They use no space on this disk." /></div>}
+              {summary.unreadable > 0 && <div className="muted">{summary.unreadable.toLocaleString()} items could not be read <Tip align="left" text="Windows did not allow access (usually system or other users' folders). Their size is not counted." /></div>}
             </div>
 
             <div className="card">
-              <div className="card-title">Top 10 · where the space is</div>
+              <div className="card-title">Top 10 space users <Tip align="left" text="The folders whose own contents take the most space. A folder that is big only because one of its subfolders is big is skipped, and a folder and its parent are never both listed." /></div>
               <ol className="top10">
                 {summary.heavy.map(h => (
                   <li key={h.id} onClick={() => open(h.id)} onContextMenu={e => { e.preventDefault(); reveal(h.path); }} title={`${h.path}\nClick to open · right-click to show in Explorer`}>
                     <div className="row"><span className="name">{h.name}</span><span className="size">{formatBytes(h.size)}</span></div>
                     <div className="sub mono">{h.path}</div>
-                    <div className="sub">{percent(h.size, summary.total)} · changed {ago(h.newest) || "—"}</div>
+                    <div className="sub">{percent(h.size, summary.total)} · last change {ago(h.newest) || "unknown"}</div>
                   </li>
                 ))}
               </ol>
@@ -175,7 +183,7 @@ export default function App() {
             </div>
 
             <div className="card">
-              <div className="card-title">By last change</div>
+              <div className="card-title">By last change <Tip align="left" text="How much data was last changed in each period. Data untouched for over a year is a good place to look for things you no longer need." /></div>
               <AgeBar summary={summary} />
             </div>
           </aside>
@@ -188,20 +196,30 @@ export default function App() {
 function Welcome({ volumes, onScan, home }: { volumes: Volume[]; onScan: (p: string) => void; home: string | null }) {
   return (
     <div className="welcome">
-      <h1>See what fills your disk.</h1>
-      <p className="muted">XTRUCTURE only reads: nothing is moved or deleted. Pick a drive or your home folder.</p>
+      <div className="welcome-logo"><CraneLogo size={96} /></div>
+      <h1>Choose your map</h1>
+      <p className="muted">Every folder becomes a building: the bigger it is, the taller it stands. XTRUCTURE only reads; nothing is moved or deleted.</p>
       <div className="volumes">
         {volumes.map(v => {
           const used = v.total - v.free;
+          const low = v.free / (v.total || 1) < 0.05;
           return (
-            <button key={v.mount} className="volume" onClick={() => onScan(v.mount)}>
-              <div className="row"><b>{v.mount}</b><span className="muted">{v.name}</span></div>
-              <div className="bar big"><div style={{ width: percent(used, v.total || 1).replace("<0.1%", "0%"), background: v.free / (v.total || 1) < 0.05 ? "var(--red)" : undefined }} /></div>
+            <button key={v.mount} className={`volume${low ? " low" : ""}`} onClick={() => onScan(v.mount)}>
+              <div className="row"><span className="volume-name">{v.mount.replace(/\\$/, "")}</span><span className="muted">{v.name}</span></div>
+              <div className="meter-label"><span>Storage</span><span>{percent(used, v.total || 1)}</span></div>
+              <div className="bar big"><div style={{ width: percent(used, v.total || 1).replace("<0.1%", "0%") }} /></div>
               <div className="muted">{formatBytes(used)} used · <b>{formatBytes(v.free)} free</b> of {formatBytes(v.total)}</div>
+              <span className="volume-play">▶ Build this city</span>
             </button>
           );
         })}
-        {home && <button className="volume" onClick={() => onScan(home)}><b>My home folder</b><div className="muted mono">{home}</div></button>}
+        {home && (
+          <button className="volume" onClick={() => onScan(home)}>
+            <span className="volume-name">My home folder</span>
+            <div className="muted mono">{home}</div>
+            <span className="volume-play">▶ Build this city</span>
+          </button>
+        )}
       </div>
     </div>
   );
