@@ -40,9 +40,10 @@ the first time (macOS: right-click the app, then Open).
   of history, the local models Ollama has loaded (how much sits in VRAM vs RAM, and an
   Unload button), the biggest programs, and a Windows notification at 90 %. Nothing
   leaves the computer.
-- **Mini bar**: a thin, tall always-on-top column on the right edge of the screen with free
-  space per drive, the top 3, what changed this week and Rescan. Click it to bring the full
-  window back.
+- **Mini bar**: XTRUCTURE opens as a thin always-on-top column (34 px) with RAM, GPU and
+  memory-limit meters, free space per drive and the top 3. Drag its edge to make it wider
+  (names appear) or the grip to move it anywhere; it remembers where you left it.
+  Expand opens the full window
 - **Online-only cloud files** (OneDrive / Google Drive placeholders) are counted apart: they
   look local but take no space on this disk.
 
