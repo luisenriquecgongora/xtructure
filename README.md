@@ -22,8 +22,9 @@ actually is**, not just "C:\Users is big".
   their contents are buildings (bigger = wider and taller, with floors). Folders changed
   this week are construction sites with cranes; data untouched for a year looks weathered.
   Drag, zoom, click to go in, Backspace to come back; the HUD shows your level.
-- **Mini window**: a small always-on-top HUD with free space, the top 5 and Rescan;
-  Expand brings the full window back.
+- **Mini bar**: a thin always-on-top strip across the top of the screen (about 3 % of
+  its height) with free space, the top 3, what changed this week and Rescan; Expand
+  brings the full window back.
 - **Online-only cloud files** (OneDrive / Google Drive placeholders) are counted apart: they
   look local but take no space on this disk.
 
