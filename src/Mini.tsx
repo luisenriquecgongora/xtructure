@@ -49,7 +49,7 @@ export default function Mini() {
               {i + 1}. {h.name} <i>{formatBytes(h.size)}</i>
             </span>
           ))}
-          {thisWeek > 0 && <span className="mb-week" title="Heavy folders changed in the last 7 days">🏗 {thisWeek} this week</span>}
+          {thisWeek > 0 && <span className="mb-week" title="Top folders changed in the last 7 days">🏗 {thisWeek} this week</span>}
         </span>
       ) : <span className="mb-muted" data-tauri-drag-region>{scanning ? "Scanning…" : "No scan yet"}</span>}
       <span className="mb-fill" data-tauri-drag-region />
