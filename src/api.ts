@@ -1,5 +1,6 @@
 // Typed wrappers over the Tauri commands in src-tauri/src/main.rs.
 import { invoke } from "@tauri-apps/api/core";
+import { type Candidate, type CleanResult } from "./cleanup";
 import { listen, UnlistenFn } from "@tauri-apps/api/event";
 
 export interface Volume { mount: string; name: string; total: number; free: number }
@@ -25,6 +26,8 @@ export const api = {
   folder: (id: number) => invoke<FolderView>("folder", { id }),
   city: (id: number) => invoke<CityView>("city", { id }),
   rescan: () => invoke<void>("rescan"),
+  findCleanup: () => invoke<Candidate[]>("find_cleanup"),
+  clean: (paths: string[]) => invoke<CleanResult>("clean", { paths }),
   openMini: () => invoke<void>("open_mini"),
   expandMain: () => invoke<void>("expand_main"),
   reveal: (path: string) => invoke<void>("reveal", { path }),

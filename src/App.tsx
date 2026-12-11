@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { api, CityView as CityData, FolderView, ScanProgress, Summary, Volume } from "./api";
 import { Treemap } from "./TreemapView";
 import { CityView } from "./CityView";
+import { CleanupView } from "./CleanupView";
 import { ago, FAMILY_COLORS, familyOf, formatBytes, percent } from "./format";
 
 type ViewMode = "classic" | "city";
@@ -19,6 +20,7 @@ export default function App() {
   const [error, setError] = useState("");
   const [mode, setMode] = useState<ViewMode>(() => (localStorage.getItem(VIEW_KEY) === "city" ? "city" : "classic"));
   const [city, setCity] = useState<CityData | null>(null);
+  const [cleaning, setCleaning] = useState(false);
   const chooseMode = (m: ViewMode) => { setMode(m); localStorage.setItem(VIEW_KEY, m); };
 
   // The city of the open folder, loaded when the City view is on.
@@ -73,6 +75,7 @@ export default function App() {
             <button role="tab" aria-selected={mode === "classic"} className={mode === "classic" ? "on" : ""} onClick={() => chooseMode("classic")}>▦ Classic</button>
             <button role="tab" aria-selected={mode === "city"} className={mode === "city" ? "on" : ""} onClick={() => chooseMode("city")}>🏙 City</button>
           </div>
+          <button className={cleaning ? "on-yellow" : ""} onClick={() => setCleaning(c => !c)} title="Find caches and build output that can go to the Recycle Bin">🧹 Clean up</button>
           <button onClick={() => api.openMini().catch(e => setError(String(e?.message || e)))} title="Small always-on-top window; Expand brings this one back">▭ Mini</button>
           {scanning ? <button className="danger" onClick={() => api.cancelScan()}>Cancel</button> : <button className="primary" disabled={!customPath.trim()} onClick={() => scan(customPath.trim())}>Scan</button>}
         </div>
@@ -88,9 +91,11 @@ export default function App() {
         </div>
       )}
 
-      {!summary && !scanning && <Welcome volumes={volumes} onScan={scan} home={home} />}
+      {cleaning && <CleanupView onClose={() => setCleaning(false)} />}
 
-      {summary && view && (
+      {!cleaning && !summary && !scanning && <Welcome volumes={volumes} onScan={scan} home={home} />}
+
+      {!cleaning && summary && view && (
         <main className="layout">
           <section className="left">
             <Trail view={view} onOpen={open} />
