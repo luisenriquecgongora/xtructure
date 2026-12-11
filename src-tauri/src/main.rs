@@ -3,6 +3,7 @@
 //! views built from a finished scan (insights.rs). Everything here only reads the
 //! disk; nothing is deleted or moved.
 
+mod cleanup;
 mod insights;
 mod scan;
 
@@ -35,6 +36,8 @@ struct AppState {
     progress: Mutex<Option<Arc<scan::Progress>>>,
     /// Folder of the last scan started, for Rescan in the mini window.
     last_root: Mutex<Option<String>>,
+    /// Paths the cleanup advisor last offered: the only ones `clean` will move.
+    offered: Arc<Mutex<Vec<String>>>,
 }
 
 #[derive(Serialize)]
@@ -164,6 +167,31 @@ fn city(state: State<'_, AppState>, id: u32) -> Result<insights::CityView, ApiEr
     insights::city_view(s, id, 36, 24).ok_or_else(|| "unknown folder".into())
 }
 
+/// Finds caches, temp files and project build output that can be removed safely.
+/// Measuring takes a few seconds, so it runs off the main thread.
+#[tauri::command]
+async fn find_cleanup(state: State<'_, AppState>) -> Result<Vec<cleanup::Candidate>, ApiError> {
+    let scan = state.scan.lock().unwrap().clone();
+    let offered = state.offered.clone();
+    let found = tauri::async_runtime::spawn_blocking(move || {
+        let home = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map(PathBuf::from);
+        cleanup::find(home.as_deref(), scan.as_deref())
+    })
+    .await
+    .map_err(|e| ApiError::from(e.to_string()))?;
+    *offered.lock().unwrap() = found.iter().flat_map(|c| c.paths.clone()).collect();
+    Ok(found)
+}
+
+/// Moves the items the user ticked to the Recycle Bin (never a permanent delete).
+#[tauri::command]
+async fn clean(state: State<'_, AppState>, paths: Vec<String>) -> Result<cleanup::CleanResult, ApiError> {
+    let allowed = state.offered.lock().unwrap().clone();
+    tauri::async_runtime::spawn_blocking(move || cleanup::to_recycle_bin(&paths, &allowed))
+        .await
+        .map_err(|e| ApiError::from(e.to_string()))
+}
+
 /// Scans the last scanned folder again.
 #[tauri::command]
 fn rescan(app: tauri::AppHandle, state: State<'_, AppState>) -> Result<(), ApiError> {
@@ -250,7 +278,7 @@ fn reveal(path: String) -> Result<(), ApiError> {
 fn cli_scan(args: &[String]) -> Option<i32> {
     let i = args.iter().position(|a| a == "--scan")?;
     let Some(path) = args.get(i + 1) else {
-        eprintln!("usage: xtructure --scan <folder>");
+        eprintln!("usage: xtructure --scan <folder> [--cleanup]");
         return Some(2);
     };
     let root = PathBuf::from(path);
@@ -260,6 +288,12 @@ fn cli_scan(args: &[String]) -> Option<i32> {
     }
     let threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4).clamp(2, 16);
     let result = scan::run(&root, threads, &scan::Progress::default());
+    if args.iter().any(|a| a == "--cleanup") {
+        // Read-only: lists what the cleanup advisor would offer; removes nothing.
+        let home = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map(PathBuf::from);
+        println!("{}", serde_json::to_string_pretty(&cleanup::find(home.as_deref(), Some(&result))).unwrap_or_default());
+        return Some(0);
+    }
     println!("{}", serde_json::to_string_pretty(&insights::summary(&result)).unwrap_or_default());
     Some(0)
 }
@@ -271,7 +305,7 @@ fn main() {
     }
     tauri::Builder::default()
         .manage(AppState::default())
-        .invoke_handler(tauri::generate_handler![list_volumes, home_folder, start_scan, cancel_scan, scan_summary, folder, city, rescan, open_mini, expand_main, reveal])
+        .invoke_handler(tauri::generate_handler![list_volumes, home_folder, start_scan, cancel_scan, scan_summary, folder, city, find_cleanup, clean, rescan, open_mini, expand_main, reveal])
         .run(tauri::generate_context!())
         .expect("error while running XTRUCTURE");
 }
