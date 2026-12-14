@@ -3,13 +3,13 @@
 // / Commit meters (with "why" breakdown tooltips; click opens Memory), free space
 // per drive, top 3 folders from the last scan, Rescan, and Expand.
 import { useEffect, useRef, useState } from "react";
-import { api, Summary, Volume } from "./api";
+import { api, type DockEdge, Summary, Volume } from "./api";
 import { compactBytes, formatBytes } from "./format";
 import { appStateSummary, LEVEL_COLORS, levelOf, mainGpu, type MemorySample, type MeterKind, meterTooltip, pctOf } from "./memory";
 import { CraneLogo } from "./Logo";
 
 const WEEK_SECS = 7 * 86400;
-const THIN_WIDTH = 34;
+const THIN_WIDTH = 20;
 const WIDE_WIDTH = 148;
 
 export default function Mini() {
@@ -17,12 +17,14 @@ export default function Mini() {
   const [summary, setSummary] = useState<Summary | null>(null);
   const [scanning, setScanning] = useState(false);
   const [mem, setMem] = useState<MemorySample | null>(null);
+  const [dock, setDock] = useState<DockEdge>("right");
   const dragRef = useRef<{ edge: "left" | "right" | "top" | "bottom"; startPos: number; startSize: number; raf: number | null; nextSize: number } | null>(null);
 
   useEffect(() => {
     api.memoryNow().then(x => x && setMem(x)).catch(() => {});
-    const off = api.onMemory(setMem);
-    return () => { off.then(f => f()); };
+    api.getMiniDock().then(setDock).catch(() => {});
+    const offs = [api.onMemory(setMem), api.onMiniDock(setDock)];
+    return () => { offs.forEach(o => o.then(f => f())); };
   }, []);
 
   useEffect(() => {
@@ -85,8 +87,15 @@ export default function Mini() {
 
   const now = Date.now() / 1000;
   const thisWeek = summary?.heavy.filter(h => h.newest && now - h.newest < WEEK_SECS).length ?? 0;
+  const horiz = dock === "top" || dock === "bottom";
+  const meterStyle = (pct: number, background?: string) => (horiz ? { width: `${pct}%`, height: "100%", ...(background ? { background } : {}) } : { height: `${pct}%`, ...(background ? { background } : {}) });
   return (
-    <div className="mini-bar" onClick={() => api.expandMain("storage")} title="Click to open the full window (click RAM/GPU for Memory view)">
+    <div
+      className={`mini-bar dock-${dock}${horiz ? " horizontal" : ""}`}
+      onClick={() => api.expandMain("storage")}
+      onContextMenu={e => { e.preventDefault(); api.showMiniMenu().catch(() => {}); }}
+      title="Click to open full window · Right-click to dock Left / Right / Top / Bottom"
+    >
       {/* Edges: drag to resize width without Win32 thick frame; double-click toggles thin/wide. */}
       <span
         className="mb-resize mb-resize-l"
@@ -127,7 +136,7 @@ export default function Mini() {
         title="Drag to resize height"
       />
       <span className="mb-grip" data-tauri-drag-region onClick={e => e.stopPropagation()} title="Drag to move the bar anywhere on the screen">⠿</span>
-      <span className="mb-logo" title={appStateSummary(mem, scanning, Boolean(summary))}><CraneLogo size={18} /></span>
+      <span className="mb-logo" title={appStateSummary(mem, scanning, Boolean(summary))}><CraneLogo size={14} /></span>
       <div className="mb-body">
         {mem && (() => {
           const gpu = mainGpu(mem);
@@ -139,6 +148,9 @@ export default function Mini() {
           return meters.map(m => {
             const lvl = levelOf(m.used, m.limit);
             const pct = pctOf(m.used, m.limit);
+            const [amt, unit] = compactBytes(m.used);
+            const shortUnit = unit.length > 1 ? unit[0] : unit;
+            const unitTail = unit.length > 1 ? unit.slice(1) : "";
             return (
               <div
                 key={m.key}
@@ -147,8 +159,9 @@ export default function Mini() {
                 title={meterTooltip(m.kind, mem)}
               >
                 <span className="mb-label">{m.key}</span>
-                <span className="mb-meter small"><span style={{ height: `${pct}%`, background: LEVEL_COLORS[lvl] }} /></span>
+                <span className="mb-meter small"><span style={meterStyle(pct, LEVEL_COLORS[lvl])} /></span>
                 <b style={{ color: LEVEL_COLORS[lvl] }}>{pct}<small>%</small></b>
+                <span className="mb-bytes">{amt}<small>{shortUnit}{unitTail && <span className="mb-unit-tail">{unitTail}</span>}</small></span>
               </div>
             );
           });
@@ -160,7 +173,7 @@ export default function Mini() {
           return (
             <div key={v.mount} className={`mb-vol${low ? " low" : ""}`} title={`Drive ${v.mount}${v.name ? ` (${v.name})` : ""}\n${formatBytes(v.free)} free of ${formatBytes(v.total)} (${Math.round(used * 100)}% used)${low ? "\nLow space (<5% free)" : ""}\nClick to open Storage view`}>
               <b>{v.mount.replace(/\\$/, "")}</b>
-              <span className="mb-meter"><span style={{ height: `${Math.round(used * 100)}%` }} /></span>
+              <span className="mb-meter"><span style={meterStyle(Math.round(used * 100))} /></span>
               <span className="mb-free">{compactBytes(v.free)[0]}<small>{compactBytes(v.free)[1]}</small></span>
             </div>
           );
