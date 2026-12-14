@@ -10,6 +10,7 @@ import { CraneLogo } from "./Logo";
 import { Tip } from "./Tip";
 
 type ViewMode = "classic" | "city";
+type Section = "storage" | "memory" | "cleanup";
 // New key: City is now the default, so an older saved "classic" does not hide it.
 const VIEW_KEY = "xtructure.view.v2";
 
@@ -25,8 +26,7 @@ export default function App() {
   const [error, setError] = useState("");
   const [mode, setMode] = useState<ViewMode>(() => (localStorage.getItem(VIEW_KEY) === "classic" ? "classic" : "city"));
   const [city, setCity] = useState<CityData | null>(null);
-  const [cleaning, setCleaning] = useState(false);
-  const [memoryOpen, setMemoryOpen] = useState(false);
+  const [section, setSection] = useState<Section>("storage");
   const [mem, setMem] = useState<MemorySample | null>(null);
   const chooseMode = (m: ViewMode) => { setMode(m); localStorage.setItem(VIEW_KEY, m); };
 
@@ -54,8 +54,9 @@ export default function App() {
       api.onDone(s => { setSummary(s); setPhase({ kind: "done" }); open(0); }),
       api.onMemory(setMem),
       api.onOpenView(target => {
-        if (target === "memory") { setMemoryOpen(true); setCleaning(false); }
-        else if (target === "storage") { setMemoryOpen(false); setCleaning(false); }
+        if (target === "memory") setSection("memory");
+        else if (target === "cleanup") setSection("cleanup");
+        else if (target === "storage") setSection("storage");
       }),
     ];
     return () => { offs.forEach(o => o.then(f => f())); };
@@ -63,6 +64,7 @@ export default function App() {
 
   async function scan(path: string) {
     setError("");
+    setSection("storage");
     try {
       await api.startScan(path);
       setPhase({ kind: "scanning", path, progress: null });
@@ -76,21 +78,19 @@ export default function App() {
     <div className="app">
       <header className="top">
         <div className="brand"><CraneLogo size={30} /><span>XTRUCTURE</span></div>
-        <div className="scan-controls">
-          {volumes.map(v => (
-            <button key={v.mount} disabled={scanning} onClick={() => scan(v.mount)} title={`${formatBytes(v.total - v.free)} used of ${formatBytes(v.total)}`}>
-              Scan {v.mount.replace(/\\$/, "")}
-            </button>
-          ))}
-          {home && <button disabled={scanning} onClick={() => scan(home)} title={`Scan ${home}`}>Scan my home folder</button>}
-          <input className="path-input" placeholder="…or type a folder path" value={customPath} onChange={e => setCustomPath(e.target.value)} onKeyDown={e => { if (e.key === "Enter" && customPath.trim()) scan(customPath.trim()); }} />
-          {summary && <div className="mode-switch" role="tablist" aria-label="View">
-            <button role="tab" aria-selected={mode === "city"} className={mode === "city" ? "on" : ""} onClick={() => chooseMode("city")} title="City: each folder is a building. Taller = bigger.">🏙 City</button>
-            <button role="tab" aria-selected={mode === "classic"} className={mode === "classic" ? "on" : ""} onClick={() => chooseMode("classic")} title="Map: a flat view where each rectangle's area matches its size">▦ Map</button>
-          </div>}
+        <div className="mode-switch nav-tabs" role="tablist" aria-label="Main view">
           <button
-            className={`mem-btn${memoryOpen ? " on-yellow" : ""}`}
-            onClick={() => { setMemoryOpen(m => !m); setCleaning(false); }}
+            role="tab"
+            aria-selected={section === "storage"}
+            className={section === "storage" ? "on" : ""}
+            onClick={() => setSection("storage")}
+            title="Storage explorer: scan drives and see which folders and files use disk space"
+          >💾 Storage</button>
+          <button
+            role="tab"
+            aria-selected={section === "memory"}
+            className={`mem-btn${section === "memory" ? " on" : ""}`}
+            onClick={() => setSection("memory")}
             title={mem ? `${meterTooltip("ram", mem)}\n\n${meterTooltip("gpu", mem)}` : "RAM, VRAM and the memory limit: live, history, loaded models and alerts"}
           >
             🧠 Memory
@@ -102,15 +102,34 @@ export default function App() {
               const gpuLvl = gpu ? levelOf(gpu.used, gpu.total) : "ok";
               return (
                 <span className="mem-pills">
-                  <span className="mem-pill" style={{ borderColor: LEVEL_COLORS[ramLvl], color: memoryOpen ? "#0B1220" : LEVEL_COLORS[ramLvl] }}>RAM {ramPct}%</span>
-                  {gpuPct != null && <span className="mem-pill" style={{ borderColor: LEVEL_COLORS[gpuLvl], color: memoryOpen ? "#0B1220" : LEVEL_COLORS[gpuLvl] }}>GPU {gpuPct}%</span>}
+                  <span className="mem-pill" style={{ borderColor: LEVEL_COLORS[ramLvl], color: section === "memory" ? "#0B1220" : LEVEL_COLORS[ramLvl] }}>RAM {ramPct}%</span>
+                  {gpuPct != null && <span className="mem-pill" style={{ borderColor: LEVEL_COLORS[gpuLvl], color: section === "memory" ? "#0B1220" : LEVEL_COLORS[gpuLvl] }}>GPU {gpuPct}%</span>}
                 </span>
               );
             })()}
           </button>
-          <button className={cleaning ? "on-yellow" : ""} onClick={() => { setCleaning(c => !c); setMemoryOpen(false); }} title="Find files that are safe to remove (caches, old temp files, project build folders)">🧹 Clean up</button>
-          <button onClick={() => api.openMini().catch(e => setError(String(e?.message || e)))} title="Shrink to a thin bar at the top of the screen that stays on top. Its ⤢ button brings this window back.">▭ Mini bar</button>
-          {scanning ? <button className="danger" onClick={() => api.cancelScan()}>Cancel</button> : <button className="primary" disabled={!customPath.trim()} onClick={() => scan(customPath.trim())}>Scan</button>}
+          <button
+            role="tab"
+            aria-selected={section === "cleanup"}
+            className={section === "cleanup" ? "on" : ""}
+            onClick={() => setSection("cleanup")}
+            title="Find files that are safe to remove (caches, old temp files, project build folders)"
+          >🧹 Clean up</button>
+        </div>
+        <div className="scan-controls">
+          {section === "storage" && (
+            <>
+              {volumes.map(v => (
+                <button key={v.mount} disabled={scanning} onClick={() => scan(v.mount)} title={`${formatBytes(v.total - v.free)} used of ${formatBytes(v.total)}`}>
+                  Scan {v.mount.replace(/\\$/, "")}
+                </button>
+              ))}
+              {home && <button disabled={scanning} onClick={() => scan(home)} title={`Scan ${home}`}>Home</button>}
+              <input className="path-input" placeholder="…or type a folder path" value={customPath} onChange={e => setCustomPath(e.target.value)} onKeyDown={e => { if (e.key === "Enter" && customPath.trim()) scan(customPath.trim()); }} />
+              {scanning ? <button className="danger" onClick={() => api.cancelScan()}>Cancel</button> : <button className="primary" disabled={!customPath.trim()} onClick={() => scan(customPath.trim())}>Scan</button>}
+            </>
+          )}
+          <button className="mini-btn" onClick={() => api.openMini().catch(e => setError(String(e?.message || e)))} title="Shrink to the thin always-on-top mini bar. Right-click the mini bar to dock Left / Right / Top / Bottom.">▭ Mini bar</button>
         </div>
       </header>
 
@@ -129,13 +148,13 @@ export default function App() {
         </div>
       )}
 
-      {memoryOpen && <MemoryView onClose={() => setMemoryOpen(false)} />}
+      {section === "memory" && <MemoryView onClose={() => setSection("storage")} />}
 
-      {cleaning && <CleanupView onClose={() => setCleaning(false)} />}
+      {section === "cleanup" && <CleanupView onClose={() => setSection("storage")} />}
 
-      {!cleaning && !memoryOpen && !summary && !scanning && <Welcome volumes={volumes} onScan={scan} home={home} mem={mem} onOpenMemory={() => setMemoryOpen(true)} />}
+      {section === "storage" && !summary && !scanning && <Welcome volumes={volumes} onScan={scan} home={home} mem={mem} onOpenMemory={() => setSection("memory")} />}
 
-      {!cleaning && !memoryOpen && summary && view && (
+      {section === "storage" && summary && view && (
         <main className="layout">
           <section className="left">
             <Trail view={view} onOpen={open} />
@@ -162,6 +181,16 @@ export default function App() {
           </section>
 
           <section className="center">
+            <div className="center-bar">
+              <span className="center-label">
+                Disk visualization
+                <Tip text="Two ways to view the same scanned folder: 3D City turns folders into buildings (taller = bigger, cranes = changed this week). 2D Map shows flat rectangles sized by disk usage (treemap)." />
+              </span>
+              <div className="mode-switch" role="tablist" aria-label="Disk visualization style">
+                <button role="tab" aria-selected={mode === "city"} className={mode === "city" ? "on" : ""} onClick={() => chooseMode("city")} title="3D City: each folder is a building (taller = bigger)">🏙 3D City</button>
+                <button role="tab" aria-selected={mode === "classic"} className={mode === "classic" ? "on" : ""} onClick={() => chooseMode("classic")} title="2D Map: flat treemap where each rectangle's area matches its size">▦ 2D Map</button>
+              </div>
+            </div>
             {mode === "city" && city && city.folder.id === view.folder.id ? (
               <CityView data={city} onOpen={open} onReveal={reveal} onUp={view.trail.length ? () => open(view.trail[view.trail.length - 1].id) : null} />
             ) : mode === "city" ? (
@@ -175,7 +204,7 @@ export default function App() {
           </section>
 
           <aside className="right">
-            {mem && <MemorySummaryCard mem={mem} onOpenMemory={() => setMemoryOpen(true)} />}
+            {mem && <MemorySummaryCard mem={mem} onOpenMemory={() => setSection("memory")} />}
 
             <div className="card">
               <div className="card-title">Scan results</div>
