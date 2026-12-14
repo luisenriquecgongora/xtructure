@@ -288,15 +288,16 @@ pub const MINI_MIN_WIDTH: f64 = 28.0;
 pub const MINI_MAX_WIDTH: f64 = 240.0;
 pub const MINI_WIDE_WIDTH: f64 = 148.0;
 const MINI_MIN_HEIGHT: f64 = 240.0;
-/// Bumped so old 117-136 px OS-clamped mini.json files reset to the 34 px default.
-pub const MINI_PLACE_VERSION: u8 = 3;
+/// Bumped so old clamped or short mini.json files reset to the fitted 34 px default.
+pub const MINI_PLACE_VERSION: u8 = 4;
 
 /// Size and place of the mini bar the first time: a thin, tall column on the right
-/// edge of the screen, MINI_BAR_WIDTH wide and 72 % of the screen height, centred
-/// vertically so it clears the taskbar. Logical pixels: (x, y, width, height).
+/// edge of the work area, MINI_BAR_WIDTH wide and 84 % of the work-area height,
+/// centred vertically so it stays completely on-screen and clears the taskbar.
+/// Logical pixels: (x, y, width, height).
 pub fn mini_bar_rect(screen_w: f64, screen_h: f64) -> (f64, f64, f64, f64) {
     let w = MINI_BAR_WIDTH.min(screen_w);
-    let h = (screen_h * 0.72).round();
+    let h = (screen_h * 0.84).round().clamp(MINI_MIN_HEIGHT.min(screen_h), screen_h);
     (screen_w - w, ((screen_h - h) / 2.0).round(), w, h)
 }
 
@@ -331,11 +332,18 @@ pub fn restore_place(saved: Option<MiniPlace>, screen_w: f64, screen_h: f64) -> 
     }
 }
 
-/// Computes the new (x, width) when resizing from either edge without WS_THICKFRAME.
+/// Computes the new (x, width) when resizing horizontally from either edge.
 pub fn resized_mini_span(x: f64, old_w: f64, target_w: f64, anchor_right: bool, screen_w: f64) -> (f64, f64) {
     let w = target_w.clamp(MINI_MIN_WIDTH, MINI_MAX_WIDTH.min(screen_w)).round();
     let new_x = if anchor_right { x + old_w - w } else { x };
     (new_x.clamp(0.0, (screen_w - w).max(0.0)).round(), w)
+}
+
+/// Computes the new (y, height) when resizing vertically from the top or bottom edge.
+pub fn resized_mini_height(y: f64, old_h: f64, target_h: f64, anchor_bottom: bool, screen_h: f64) -> (f64, f64) {
+    let h = target_h.clamp(MINI_MIN_HEIGHT.min(screen_h), screen_h).round();
+    let new_y = if anchor_bottom { y + old_h - h } else { y };
+    (new_y.clamp(0.0, (screen_h - h).max(0.0)).round(), h)
 }
 
 fn mini_file(app: &tauri::AppHandle) -> Option<PathBuf> {
@@ -354,15 +362,16 @@ fn save_mini_place(app: &tauri::AppHandle, win: &tauri::WebviewWindow) {
     }
 }
 
+/// Usable primary monitor work area in logical pixels (excludes taskbar).
 fn screen_logical_size(app: &tauri::AppHandle) -> (f64, f64) {
     app.primary_monitor()
         .ok()
         .flatten()
         .map(|m| {
-            let s = m.size().to_logical::<f64>(m.scale_factor());
+            let s = m.work_area().size.to_logical::<f64>(m.scale_factor());
             (s.width, s.height)
         })
-        .unwrap_or((1920.0, 1080.0))
+        .unwrap_or((1920.0, 1040.0))
 }
 
 /// On Windows, tao creates even `decorations(false).resizable(false)` windows with
@@ -467,9 +476,33 @@ fn set_mini_width(app: tauri::AppHandle, width: f64, anchor_right: bool) -> Resu
     Ok(new_w)
 }
 
+/// Programmatically resizes the borderless mini bar height (240..=work_h px).
+#[tauri::command]
+fn set_mini_height(app: tauri::AppHandle, height: f64, anchor_bottom: bool) -> Result<f64, ApiError> {
+    let win = app.get_webview_window("mini").ok_or("mini window is not open")?;
+    let (_, sh) = screen_logical_size(&app);
+    let scale = win.scale_factor().map_err(|e| ApiError::from(e.to_string()))?;
+    let pos = win.outer_position().map_err(|e| ApiError::from(e.to_string()))?.to_logical::<f64>(scale);
+    let size = win.inner_size().map_err(|e| ApiError::from(e.to_string()))?.to_logical::<f64>(scale);
+    let (new_y, new_h) = resized_mini_height(pos.y, size.height, height, anchor_bottom, sh);
+    apply_thin_popup_rect(&win, pos.x, new_y, size.width, new_h);
+    save_mini_place(&app, &win);
+    Ok(new_h)
+}
+
 #[tauri::command]
 fn expand_main(app: tauri::AppHandle, view: Option<String>) -> Result<(), ApiError> {
     if let Some(main) = app.get_webview_window("main") {
+        let (sw, sh) = screen_logical_size(&app);
+        if let (Ok(scale), Ok(size)) = (main.scale_factor(), main.outer_size()) {
+            let cur = size.to_logical::<f64>(scale);
+            let max_w = (sw - 24.0).max(640.0);
+            let max_h = (sh - 24.0).max(480.0);
+            if cur.width > max_w || cur.height > max_h {
+                let _ = main.set_size(tauri::LogicalSize::new(cur.width.min(max_w), cur.height.min(max_h)));
+                let _ = main.center();
+            }
+        }
         main.show().map_err(|e| ApiError::from(e.to_string()))?;
         let _ = main.unminimize();
         let _ = main.set_focus();
@@ -557,22 +590,22 @@ fn main() {
             });
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![list_volumes, home_folder, start_scan, cancel_scan, scan_summary, folder, city, find_cleanup, clean, memory_now, memory_history, memory_alerts, unload_model, rescan, open_mini, set_mini_width, expand_main, reveal])
+        .invoke_handler(tauri::generate_handler![list_volumes, home_folder, start_scan, cancel_scan, scan_summary, folder, city, find_cleanup, clean, memory_now, memory_history, memory_alerts, unload_model, rescan, open_mini, set_mini_width, set_mini_height, expand_main, reveal])
         .run(tauri::generate_context!())
         .expect("error while running XTRUCTURE");
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{clamp_place, mini_bar_rect, resized_mini_span, restore_place, MiniPlace, MINI_BAR_WIDTH, MINI_MAX_WIDTH, MINI_MIN_WIDTH, MINI_PLACE_VERSION};
+    use super::{clamp_place, mini_bar_rect, resized_mini_height, resized_mini_span, restore_place, MiniPlace, MINI_BAR_WIDTH, MINI_MAX_WIDTH, MINI_MIN_WIDTH, MINI_PLACE_VERSION};
 
     #[test]
     fn the_mini_bar_is_a_thin_tall_column_on_the_right() {
         let (x, y, w, h) = mini_bar_rect(1920.0, 1080.0);
         assert_eq!(w, 34.0, "as thin as its content, whatever the screen");
         assert_eq!(x, 1920.0 - 34.0, "flush with the right edge");
-        assert_eq!(h, 778.0, "72 % of 1080");
-        assert_eq!(y, 151.0, "centred vertically");
+        assert_eq!(h, 907.0, "84 % of 1080");
+        assert_eq!(y, 87.0, "centred vertically");
         assert_eq!(mini_bar_rect(3840.0, 2160.0).2, 34.0);
     }
 
@@ -601,6 +634,8 @@ mod tests {
         assert_eq!(resized_mini_span(1886.0, 34.0, 148.0, true, 1920.0), (1772.0, 148.0), "dragging left edge widens leftwards");
         assert_eq!(resized_mini_span(1772.0, 148.0, 10.0, true, 1920.0), (1892.0, MINI_MIN_WIDTH), "clamped to min width");
         assert_eq!(resized_mini_span(40.0, 34.0, 120.0, false, 1920.0), (40.0, 120.0), "dragging right edge keeps left edge");
+        assert_eq!(resized_mini_height(100.0, 500.0, 560.0, true, 672.0), (40.0, 560.0), "dragging top edge grows upwards");
+        assert_eq!(resized_mini_height(50.0, 500.0, 620.0, false, 672.0), (50.0, 620.0), "dragging bottom edge keeps top edge");
     }
 
 }

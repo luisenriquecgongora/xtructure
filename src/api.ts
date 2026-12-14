@@ -31,6 +31,7 @@ export const api = {
   clean: (paths: string[]) => invoke<CleanResult>("clean", { paths }),
   openMini: () => invoke<void>("open_mini"),
   setMiniWidth: (width: number, anchorRight: boolean) => invoke<number>("set_mini_width", { width, anchorRight }),
+  setMiniHeight: (height: number, anchorBottom: boolean) => invoke<number>("set_mini_height", { height, anchorBottom }),
   expandMain: (view?: "storage" | "memory") => invoke<void>("expand_main", view ? { view } : {}),
   reveal: (path: string) => invoke<void>("reveal", { path }),
   memoryNow: () => invoke<MemorySample | null>("memory_now"),

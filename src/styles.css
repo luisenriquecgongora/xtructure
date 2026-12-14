@@ -349,6 +349,19 @@ html:has(.mini-bar), html:has(.mini-bar) body, html:has(.mini-bar) #root { heigh
 .mem-row .sub { font-size: 11px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-top: 2px; }
 .mem-card-wide { margin-top: 20px; text-align: left; }
 .mem-card-wide .mem-rows { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
-.mb-mem { cursor: pointer; padding: 2px 3px; border-radius: 5px; }
+.mb-mem { cursor: pointer; padding: 1px 2px; border-radius: 5px; }
 .mb-mem:hover { background: #1E293B; }
 .mb-resize { width: 4px; }
+.mb-resize-v { position: absolute; left: 0; right: 0; height: 4px; cursor: ns-resize; z-index: 2; }
+.mb-resize-t { top: 0; }
+.mb-resize-b { bottom: 0; }
+.mb-resize-v:hover { background: rgba(250, 204, 21, .45); }
+.mini-bar { gap: 4px; padding: 3px 0 6px; }
+.mb-grip { padding: 1px 4px 2px; font-size: 13px; line-height: 11px; }
+.mb-body { flex: 1; min-height: 0; width: 100%; overflow-y: auto; scrollbar-width: none; display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.mb-body::-webkit-scrollbar { display: none; }
+.mb-actions { flex: none; width: 100%; display: flex; flex-direction: column; align-items: center; gap: 4px; padding-top: 2px; }
+.mb-meter { width: 8px; height: 26px; }
+.mb-meter.small { height: 18px; }
+.mb-vol { gap: 2px; }
+.mb-top { flex: none; overflow: visible; gap: 2px; }

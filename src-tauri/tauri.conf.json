@@ -14,10 +14,10 @@
       {
         "label": "main",
         "title": "XTRUCTURE",
-        "width": 1380,
-        "height": 900,
-        "minWidth": 980,
-        "minHeight": 640,
+        "width": 1280,
+        "height": 760,
+        "minWidth": 860,
+        "minHeight": 540,
         "center": true,
         "visible": false
       }
