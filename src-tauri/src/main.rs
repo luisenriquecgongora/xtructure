@@ -280,12 +280,16 @@ fn rescan(app: tauri::AppHandle, state: State<'_, AppState>) -> Result<(), ApiEr
     start_scan(app, state, root)
 }
 
-/// Default width of the mini bar: as thin as its content allows. The user can drag
-/// its edge between MINI_MIN_WIDTH and MINI_MAX_WIDTH (wider shows folder names).
+/// Default width of the mini bar: as thin as its content allows. Without Win32
+/// WS_THICKFRAME (resizable=false), Windows lets a borderless window go below
+/// SM_CXMINTRACK (136 px) down to 28-34 px; width changes happen via resize_mini.
 pub const MINI_BAR_WIDTH: f64 = 34.0;
 pub const MINI_MIN_WIDTH: f64 = 28.0;
 pub const MINI_MAX_WIDTH: f64 = 240.0;
+pub const MINI_WIDE_WIDTH: f64 = 148.0;
 const MINI_MIN_HEIGHT: f64 = 240.0;
+/// Bumped when moving off WS_THICKFRAME so old 136 px clamped mini.json files reset to 34 px.
+pub const MINI_PLACE_VERSION: u8 = 2;
 
 /// Size and place of the mini bar the first time: a thin, tall column on the right
 /// edge of the screen, MINI_BAR_WIDTH wide and 72 % of the screen height, centred
@@ -303,6 +307,8 @@ pub struct MiniPlace {
     pub y: f64,
     pub w: f64,
     pub h: f64,
+    #[serde(default)]
+    pub v: u8,
 }
 
 /// Keeps a saved place usable on the current screen: width and height within
@@ -310,7 +316,26 @@ pub struct MiniPlace {
 pub fn clamp_place(p: MiniPlace, screen_w: f64, screen_h: f64) -> MiniPlace {
     let w = p.w.clamp(MINI_MIN_WIDTH, MINI_MAX_WIDTH.min(screen_w));
     let h = p.h.clamp(MINI_MIN_HEIGHT.min(screen_h), screen_h);
-    MiniPlace { x: p.x.clamp(0.0, screen_w - w), y: p.y.clamp(0.0, screen_h - h), w, h }
+    MiniPlace { x: p.x.clamp(0.0, screen_w - w), y: p.y.clamp(0.0, screen_h - h), w, h, v: MINI_PLACE_VERSION }
+}
+
+/// Restores a saved mini bar placement, or falls back to the thin right-edge default
+/// when none exists or when it came from an older WS_THICKFRAME version (clamped to 136 px).
+pub fn restore_place(saved: Option<MiniPlace>, screen_w: f64, screen_h: f64) -> MiniPlace {
+    match saved {
+        Some(p) if p.v >= MINI_PLACE_VERSION => clamp_place(p, screen_w, screen_h),
+        _ => {
+            let (x, y, w, h) = mini_bar_rect(screen_w, screen_h);
+            MiniPlace { x, y, w, h, v: MINI_PLACE_VERSION }
+        }
+    }
+}
+
+/// Computes the new (x, width) when resizing from either edge without WS_THICKFRAME.
+pub fn resized_mini_span(x: f64, old_w: f64, target_w: f64, anchor_right: bool, screen_w: f64) -> (f64, f64) {
+    let w = target_w.clamp(MINI_MIN_WIDTH, MINI_MAX_WIDTH.min(screen_w)).round();
+    let new_x = if anchor_right { x + old_w - w } else { x };
+    (new_x.clamp(0.0, (screen_w - w).max(0.0)).round(), w)
 }
 
 fn mini_file(app: &tauri::AppHandle) -> Option<PathBuf> {
@@ -324,9 +349,20 @@ fn save_mini_place(app: &tauri::AppHandle, win: &tauri::WebviewWindow) {
         if let Some(dir) = f.parent() {
             let _ = std::fs::create_dir_all(dir);
         }
-        let place = MiniPlace { x: pos.x, y: pos.y, w: size.width, h: size.height };
+        let place = MiniPlace { x: pos.x, y: pos.y, w: size.width, h: size.height, v: MINI_PLACE_VERSION };
         let _ = std::fs::write(f, serde_json::to_string(&place).unwrap_or_default());
     }
+}
+
+fn screen_logical_size(app: &tauri::AppHandle) -> (f64, f64) {
+    app.primary_monitor()
+        .ok()
+        .flatten()
+        .map(|m| {
+            let s = m.size().to_logical::<f64>(m.scale_factor());
+            (s.width, s.height)
+        })
+        .unwrap_or((1920.0, 1080.0))
 }
 
 /// Shows the mini bar (always on top, no frame) and hides the main window. It opens
@@ -338,44 +374,29 @@ async fn open_mini(app: tauri::AppHandle) -> Result<(), ApiError> {
     let mini = match app.get_webview_window("mini") {
         Some(w) => w,
         None => {
-            let (sw, sh) = app
-                .primary_monitor()
-                .ok()
-                .flatten()
-                .map(|m| {
-                    let s = m.size().to_logical::<f64>(m.scale_factor());
-                    (s.width, s.height)
-                })
-                .unwrap_or((1920.0, 1080.0));
+            let (sw, sh) = screen_logical_size(&app);
             let saved = mini_file(&app)
                 .and_then(|f| std::fs::read_to_string(f).ok())
                 .and_then(|t| serde_json::from_str::<MiniPlace>(&t).ok());
-            let place = match saved {
-                Some(p) => clamp_place(p, sw, sh),
-                None => {
-                    let (x, y, w, h) = mini_bar_rect(sw, sh);
-                    MiniPlace { x, y, w, h }
-                }
-            };
+            let place = restore_place(saved, sw, sh);
             let win = tauri::WebviewWindowBuilder::new(&app, "mini", tauri::WebviewUrl::App("index.html".into()))
                 .title("XTRUCTURE mini")
                 .inner_size(place.w, place.h)
                 .position(place.x, place.y)
-                .min_inner_size(MINI_MIN_WIDTH, MINI_MIN_HEIGHT.min(sh))
-                .max_inner_size(MINI_MAX_WIDTH, sh)
                 .decorations(false)
-                .resizable(true)
+                .resizable(false)
                 .skip_taskbar(true)
                 .always_on_top(true)
                 .build()
                 .map_err(|e| ApiError::from(e.to_string()))?;
-            // Remember where the user drags or resizes it.
+            // Remember where the user drags it.
             let (app2, win2) = (app.clone(), win.clone());
             win.on_window_event(move |e| {
-                if matches!(e, tauri::WindowEvent::Moved(_) | tauri::WindowEvent::Resized(_)) {
+                if matches!(e, tauri::WindowEvent::Moved(_)) {
                     save_mini_place(&app2, &win2);
                 }
             });
+            save_mini_place(&app, &win);
             win
         }
     };
@@ -387,12 +408,33 @@ async fn open_mini(app: tauri::AppHandle) -> Result<(), ApiError> {
     Ok(())
 }
 
+/// Programmatically resizes the borderless mini bar width (28..=240 px) without
+/// Win32 WS_THICKFRAME, which otherwise clamps windows to SM_CXMINTRACK (136 px).
 #[tauri::command]
-fn expand_main(app: tauri::AppHandle) -> Result<(), ApiError> {
+fn set_mini_width(app: tauri::AppHandle, width: f64, anchor_right: bool) -> Result<f64, ApiError> {
+    let win = app.get_webview_window("mini").ok_or("mini window is not open")?;
+    let (sw, _) = screen_logical_size(&app);
+    let scale = win.scale_factor().map_err(|e| ApiError::from(e.to_string()))?;
+    let pos = win.outer_position().map_err(|e| ApiError::from(e.to_string()))?.to_logical::<f64>(scale);
+    let size = win.inner_size().map_err(|e| ApiError::from(e.to_string()))?.to_logical::<f64>(scale);
+    let (new_x, new_w) = resized_mini_span(pos.x, size.width, width, anchor_right, sw);
+    win.set_size(tauri::LogicalSize::new(new_w, size.height)).map_err(|e| ApiError::from(e.to_string()))?;
+    if (new_x - pos.x).abs() > 0.5 {
+        win.set_position(tauri::LogicalPosition::new(new_x, pos.y)).map_err(|e| ApiError::from(e.to_string()))?;
+    }
+    save_mini_place(&app, &win);
+    Ok(new_w)
+}
+
+#[tauri::command]
+fn expand_main(app: tauri::AppHandle, view: Option<String>) -> Result<(), ApiError> {
     if let Some(main) = app.get_webview_window("main") {
         main.show().map_err(|e| ApiError::from(e.to_string()))?;
         let _ = main.unminimize();
         let _ = main.set_focus();
+        if let Some(target) = view {
+            let _ = main.emit("open-view", target);
+        }
     }
     if let Some(mini) = app.get_webview_window("mini") {
         let _ = mini.hide();
@@ -474,14 +516,14 @@ fn main() {
             });
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![list_volumes, home_folder, start_scan, cancel_scan, scan_summary, folder, city, find_cleanup, clean, memory_now, memory_history, memory_alerts, unload_model, rescan, open_mini, expand_main, reveal])
+        .invoke_handler(tauri::generate_handler![list_volumes, home_folder, start_scan, cancel_scan, scan_summary, folder, city, find_cleanup, clean, memory_now, memory_history, memory_alerts, unload_model, rescan, open_mini, set_mini_width, expand_main, reveal])
         .run(tauri::generate_context!())
         .expect("error while running XTRUCTURE");
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{clamp_place, mini_bar_rect, MiniPlace, MINI_MAX_WIDTH, MINI_MIN_WIDTH};
+    use super::{clamp_place, mini_bar_rect, resized_mini_span, restore_place, MiniPlace, MINI_BAR_WIDTH, MINI_MAX_WIDTH, MINI_MIN_WIDTH, MINI_PLACE_VERSION};
 
     #[test]
     fn the_mini_bar_is_a_thin_tall_column_on_the_right() {
@@ -495,11 +537,29 @@ mod tests {
 
     #[test]
     fn a_saved_place_is_kept_on_screen_and_within_limits() {
-        let p = |x, y, w, h| MiniPlace { x, y, w, h };
+        let p = |x, y, w, h| MiniPlace { x, y, w, h, v: MINI_PLACE_VERSION };
         assert_eq!(clamp_place(p(100.0, 50.0, 120.0, 600.0), 1920.0, 1080.0), p(100.0, 50.0, 120.0, 600.0), "a fine place is kept");
         assert_eq!(clamp_place(p(3000.0, 900.0, 34.0, 600.0), 1920.0, 1080.0), p(1886.0, 480.0, 34.0, 600.0), "pulled back from a bigger old screen");
         assert_eq!(clamp_place(p(0.0, 0.0, 5.0, 50.0), 1920.0, 1080.0).w, MINI_MIN_WIDTH);
         assert_eq!(clamp_place(p(0.0, 0.0, 999.0, 50.0), 1920.0, 1080.0), p(0.0, 0.0, MINI_MAX_WIDTH, 240.0));
+    }
+
+    #[test]
+    fn old_thickframe_saved_places_reset_to_the_thin_default() {
+        let old = MiniPlace { x: 1784.0, y: 151.0, w: 136.0, h: 778.0, v: 0 };
+        let restored = restore_place(Some(old), 1920.0, 1080.0);
+        assert_eq!(restored.w, MINI_BAR_WIDTH);
+        assert_eq!(restored.x, 1920.0 - MINI_BAR_WIDTH);
+        assert_eq!(restored.v, MINI_PLACE_VERSION);
+        let current = MiniPlace { x: 1772.0, y: 100.0, w: 148.0, h: 700.0, v: MINI_PLACE_VERSION };
+        assert_eq!(restore_place(Some(current), 1920.0, 1080.0), current);
+    }
+
+    #[test]
+    fn resizing_from_either_edge_anchors_the_opposite_side() {
+        assert_eq!(resized_mini_span(1886.0, 34.0, 148.0, true, 1920.0), (1772.0, 148.0), "dragging left edge widens leftwards");
+        assert_eq!(resized_mini_span(1772.0, 148.0, 10.0, true, 1920.0), (1892.0, MINI_MIN_WIDTH), "clamped to min width");
+        assert_eq!(resized_mini_span(40.0, 34.0, 120.0, false, 1920.0), (40.0, 120.0), "dragging right edge keeps left edge");
     }
 
 }

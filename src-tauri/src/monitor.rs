@@ -402,6 +402,22 @@ pub fn commit_charge() -> Option<(u64, u64)> {
     None
 }
 
+/// Keeps the biggest programs by total memory (RAM + VRAM) plus the top VRAM
+/// consumers so GPU tooltips never drop a low-RAM, high-VRAM process.
+pub fn top_programs(mut all: Vec<Program>, max_total: usize, max_vram: usize) -> Vec<Program> {
+    all.sort_by(|a, b| (b.ram + b.vram).cmp(&(a.ram + a.vram)));
+    let mut out: Vec<Program> = all.iter().take(max_total).cloned().collect();
+    let mut seen: HashSet<String> = out.iter().map(|p| p.name.clone()).collect();
+    let mut by_vram: Vec<Program> = all.into_iter().filter(|p| p.vram > 0).collect();
+    by_vram.sort_by(|a, b| b.vram.cmp(&a.vram));
+    for p in by_vram.into_iter().take(max_vram) {
+        if seen.insert(p.name.clone()) {
+            out.push(p);
+        }
+    }
+    out
+}
+
 // ---------- sampler ----------
 
 pub struct Sampler {
@@ -449,10 +465,7 @@ impl Sampler {
                 e.ram += p.memory();
                 e.vram += p.gpu_memory().unwrap_or(0);
             }
-            let mut list: Vec<Program> = by_name.into_values().collect();
-            list.sort_by(|a, b| (b.ram + b.vram).cmp(&(a.ram + a.vram)));
-            list.truncate(12);
-            self.programs = list;
+            self.programs = top_programs(by_name.into_values().collect(), 12, 6);
             match ollama_models() {
                 Some(m) => {
                     self.models = m;
@@ -644,5 +657,14 @@ mod tests {
         let g = parse_nvidia_smi("NVIDIA GeForce GTX 1650, 4096, 365, 78, 2\n");
         assert_eq!(g, vec![Gpu { name: "NVIDIA GeForce GTX 1650".into(), total: 4 * G, used: 365 * 1024 * 1024, temp: Some(78.0), load: Some(2.0) }]);
         assert!(parse_nvidia_smi("garbage").is_empty());
+    }
+
+    #[test]
+    fn top_programs_always_keeps_top_vram_consumers() {
+        let mut all: Vec<Program> = (0..15).map(|i| Program { pid: i, name: format!("ram{i}"), ram: (20 - i as u64) * G, vram: 0 }).collect();
+        all.push(Program { pid: 99, name: "gpu-worker".into(), ram: 50 * 1024 * 1024, vram: 3 * G });
+        let picked = top_programs(all, 12, 6);
+        assert!(picked.iter().any(|p| p.name == "gpu-worker"), "low-RAM high-VRAM process kept");
+        assert_eq!(picked.len(), 13);
     }
 }
