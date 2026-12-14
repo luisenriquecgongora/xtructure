@@ -178,8 +178,10 @@ export function CityView({ data, onOpen, onUp, onReveal }: { data: CityData; onO
   function revealTarget(block: Block | null, lot: Lot | null): string | null {
     const dist = lot ? data.districts.find(d => d.folder.name === lot.name) : null;
     if (block && block.kind === "file") {
-      const base = (dist ? dist.folder.path : data.folder.path).replace(/[\\/]+$/, "");
-      return `${base}\\${block.name}`;
+      const raw = dist ? dist.folder.path : data.folder.path;
+      const sep = raw.includes("\\") ? "\\" : "/";
+      const base = raw.replace(/[\\/]+$/, "");
+      return `${base}${sep}${block.name}`;
     }
     return dist?.folder.path ?? (block ? data.folder.path : null);
   }

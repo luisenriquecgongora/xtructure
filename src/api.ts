@@ -19,6 +19,9 @@ export interface SearchHit { kind: "folder" | "file"; folderId: number; name: st
 export interface GrowthEntry { id: number; name: string; path: string; delta: number; current: number }
 export interface GrowthDiff { prevScannedAt: number; curScannedAt: number; deltaTotal: number; grew: GrowthEntry[]; shrank: GrowthEntry[] }
 export interface Advisory { id: string; title: string; path: string; size: number; why: string; command: string }
+export interface PeekFolderItem { name: string; path: string }
+export interface PeekFileItem { name: string; path: string; size: number }
+export interface PeekView { path: string; name: string; parent: string | null; folders: PeekFolderItem[]; files: PeekFileItem[]; unreadable: boolean }
 export interface CityBuilding { id: number | null; name: string; size: number; kind: string; newest: number }
 export interface CityView { folder: FolderItem; trail: FolderItem[]; districts: { folder: FolderItem; buildings: CityBuilding[] }[]; loose: CityBuilding[] }
 export interface ScanProgress { files: number; folders: number; bytes: number; current: string }
@@ -28,6 +31,7 @@ export type DockEdge = "left" | "right" | "top" | "bottom";
 export const api = {
   listVolumes: () => invoke<Volume[]>("list_volumes"),
   homeFolder: () => invoke<string | null>("home_folder"),
+  peekFolder: (path: string) => invoke<PeekView>("peek_folder", { path }),
   cachedScans: () => invoke<CachedScanInfo[]>("cached_scans"),
   startScan: (path: string, force?: boolean) => invoke<void>("start_scan", force ? { path, force: true } : { path }),
   cancelScan: () => invoke<boolean>("cancel_scan"),

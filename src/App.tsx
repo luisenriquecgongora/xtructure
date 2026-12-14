@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { api, CachedScanInfo, CityView as ApiCityView, FolderView, GrowthDiff, ScanProgress, SearchHit, Summary, Volume } from "./api";
+import { api, CachedScanInfo, CityView as ApiCityView, FolderView, GrowthDiff, PeekView, ScanProgress, SearchHit, Summary, Volume } from "./api";
 import { buildSystemCity, type CityData } from "./city";
 import { Treemap } from "./TreemapView";
 import { CityView } from "./CityView";
@@ -30,7 +30,8 @@ export default function App() {
   const [view, setView] = useState<FolderView | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
   const [searchHits, setSearchHits] = useState<SearchHit[]>([]);
-  const searchInputRef = useRef<HTMLInputElement>(null);
+  const [searchInputRef] = [useRef<HTMLInputElement>(null)];
+  const [peek, setPeek] = useState<PeekView | null>(null);
   const [showOverview, setShowOverview] = useState(true);
   const [error, setError] = useState("");
   const [mode, setMode] = useState<ViewMode>(() => (localStorage.getItem(VIEW_KEY) === "classic" ? "classic" : "city"));
@@ -61,7 +62,7 @@ export default function App() {
     const offs = [
       api.onStarted(path => setPhase(ph => (ph.kind === "scanning" ? ph : { kind: "scanning", path, progress: null }))),
       api.onProgress(p => setPhase(ph => (ph.kind === "scanning" ? { ...ph, progress: p } : ph))),
-      api.onDone(s => { setSummary(s); setPhase({ kind: "done" }); setShowOverview(false); setSearchQuery(""); setSearchHits([]); open(0); api.cachedScans().then(setCached).catch(() => {}); api.scanGrowth().then(setGrowth).catch(() => {}); }),
+      api.onDone(s => { setSummary(s); setPhase({ kind: "done" }); setShowOverview(false); setPeek(null); setSearchQuery(""); setSearchHits([]); open(0); api.cachedScans().then(setCached).catch(() => {}); api.scanGrowth().then(setGrowth).catch(() => {}); }),
       api.onMemory(setMem),
       api.onOpenView(target => {
         if (target === "memory") setSection("memory");
@@ -106,10 +107,35 @@ export default function App() {
   }
 
   const cachedAt = useCallback((mount: string): number | null => {
-    const norm = (p: string) => p.trim().toLowerCase().replace(/\//g, "\\").replace(/\\+$/, "");
+    const norm = (p: string) => {
+      const t = p.trim();
+      if (t === "/") return "/";
+      return t.toLowerCase().replace(/\//g, "\\").replace(/\\+$/, "");
+    };
     const hit = cached.find(c => norm(c.path) === norm(mount));
     return hit ? hit.scannedAt : null;
   }, [cached]);
+
+  /**
+   * On-demand open: if a cached scan already exists for `path`, open its full
+   * 3D City / 2D Map in 0 ms; otherwise open an instant (< 5 ms) single-level
+   * folder browser so the user never triggers an unexpected full-disk crawl.
+   */
+  async function browseOrOpen(path: string) {
+    setError("");
+    setSection("storage");
+    if (cachedAt(path) != null) {
+      setPeek(null);
+      return scan(path, false);
+    }
+    try {
+      const p = await api.peekFolder(path);
+      setPeek(p);
+      setShowOverview(false);
+    } catch (e: any) {
+      setError(String(e?.message || e));
+    }
+  }
 
   const sysOverview = useMemo(() => buildSystemCity(volumes), [volumes]);
   const sysFolderView = useMemo<FolderView>(() => {
@@ -135,8 +161,8 @@ export default function App() {
   }, [volumes]);
   const openDriveFromOverview = useCallback((id: number) => {
     const mount = sysOverview.mountById[id];
-    if (mount) scan(mount);
-  }, [sysOverview]);
+    if (mount) browseOrOpen(mount);
+  }, [sysOverview, cached]);
   const storageRecs = useMemo(
     () => storageRecommendations(volumes, showOverview ? null : summary),
     [volumes, summary, showOverview]
@@ -197,12 +223,12 @@ export default function App() {
               {volumes.map(v => {
                 const ts = cachedAt(v.mount);
                 return (
-                  <button key={v.mount} disabled={scanning} onClick={() => scan(v.mount)} title={`${formatBytes(v.total - v.free)} used of ${formatBytes(v.total)}${ts ? ` · Cached (${ago(ts) || "recent"}) — opens instantly` : " · Click to scan"}`}>
-                    {ts ? "⚡ " : "Scan "}{v.mount.replace(/\\$/, "")}
+                  <button key={v.mount} disabled={scanning} onClick={() => browseOrOpen(v.mount)} title={`${formatBytes(v.total - v.free)} used of ${formatBytes(v.total)}${ts ? ` · Cached (${ago(ts) || "recent"}) — opens instantly` : " · Opens instantly on-demand (browse first, scan when ready)"}`}>
+                    {ts ? "⚡ " : "📁 "}{v.mount.replace(/\\$/, "")}
                   </button>
                 );
               })}
-              {home && <button disabled={scanning} onClick={() => scan(home)} title={`Open or scan ${home}${cachedAt(home) ? " (cached — opens instantly)" : ""}`}>{cachedAt(home) ? "⚡ Home" : "Home"}</button>}
+              {home && <button disabled={scanning} onClick={() => browseOrOpen(home)} title={`Browse or open ${home}${cachedAt(home) ? " (cached — opens instantly)" : " (instant browse)"}`}>{cachedAt(home) ? "⚡ Home" : "📁 Home"}</button>}
               <input className="path-input" placeholder="…or type a folder path" value={customPath} onChange={e => setCustomPath(e.target.value)} onKeyDown={e => { if (e.key === "Enter" && customPath.trim()) scan(customPath.trim()); }} />
               {scanning ? <button className="danger" onClick={() => api.cancelScan()}>Cancel</button> : <button className="primary" disabled={!customPath.trim()} onClick={() => scan(customPath.trim())}>Scan</button>}
             </>
@@ -230,7 +256,7 @@ export default function App() {
 
       {section === "cleanup" && <CleanupView onClose={() => setSection("storage")} />}
 
-      {section === "storage" && (showOverview || !summary || !view) && (
+      {section === "storage" && (showOverview || (!peek && (!summary || !view))) && (
         <SystemOverview
           volumes={volumes}
           home={home}
@@ -241,18 +267,34 @@ export default function App() {
           folderView={sysFolderView}
           scanning={scanning}
           hasLastScan={Boolean(summary && view)}
+          onOpenPath={browseOrOpen}
           onScan={scan}
           onOpenDrive={openDriveFromOverview}
           onReveal={reveal}
           onOpenMemory={() => setSection("memory")}
-          onReturnToScan={() => setShowOverview(false)}
+          onReturnToScan={() => { setPeek(null); setShowOverview(false); }}
           cachedAt={cachedAt}
           recs={storageRecs}
           onRecAction={handleStorageRec}
         />
       )}
 
-      {section === "storage" && !showOverview && summary && view && (
+      {section === "storage" && !showOverview && peek && (
+        <PeekBrowser
+          peek={peek}
+          scanning={scanning}
+          mem={mem}
+          recs={storageRecs}
+          onBrowse={browseOrOpen}
+          onScan={p => scan(p, false)}
+          onReveal={reveal}
+          onBackToPc={() => { setPeek(null); setShowOverview(true); }}
+          onOpenMemory={() => setSection("memory")}
+          onRecAction={handleStorageRec}
+        />
+      )}
+
+      {section === "storage" && !showOverview && !peek && summary && view && (
         <main className="layout">
           <section className="left">
             <Trail view={view} onOpen={open} onSystem={() => setShowOverview(true)} />
@@ -300,11 +342,14 @@ export default function App() {
                       <div className="bar"><div style={{ width: percent(f.size, view.folder.size || 1).replace("<0.1%", "0%") }} /></div>
                     </li>
                   ))}
-                  {view.files.map(f => (
-                    <li key={`f-${f.name}`} className="file" onContextMenu={e => { e.preventDefault(); reveal(`${view.folder.path.replace(/[\\/]+$/, "")}\\${f.name}`); }}>
-                      <div className="row"><span className="name"><i className="dot" style={{ background: FAMILY_COLORS[familyOf(f.name)] }} />{f.name}</span><span className="size">{formatBytes(f.size)}</span></div>
-                    </li>
-                  ))}
+                  {view.files.map(f => {
+                    const sep = view.folder.path.includes("\\") ? "\\" : "/";
+                    return (
+                      <li key={`f-${f.name}`} className="file" onContextMenu={e => { e.preventDefault(); reveal(`${view.folder.path.replace(/[\\/]+$/, "")}${sep}${f.name}`); }}>
+                        <div className="row"><span className="name"><i className="dot" style={{ background: FAMILY_COLORS[familyOf(f.name)] }} />{f.name}</span><span className="size">{formatBytes(f.size)}</span></div>
+                      </li>
+                    );
+                  })}
                   {view.smallFiles > 0 && <li className="file muted"><div className="row"><span className="name">{view.smallFiles.toLocaleString()} smaller files</span><span className="size">{formatBytes(view.smallBytes)}</span></div></li>}
                 </ul>
               </>
@@ -485,8 +530,95 @@ function MemorySummaryCard({ mem, onOpenMemory, wide }: { mem: MemorySample; onO
   );
 }
 
+function PeekBrowser({
+  peek, scanning, mem, recs, onBrowse, onScan, onReveal, onBackToPc, onOpenMemory, onRecAction,
+}: {
+  peek: PeekView;
+  scanning: boolean;
+  mem: MemorySample | null;
+  recs: Recommendation[];
+  onBrowse: (path: string) => void;
+  onScan: (path: string) => void;
+  onReveal: (path: string) => void;
+  onBackToPc: () => void;
+  onOpenMemory: () => void;
+  onRecAction: (a: RecAction) => void;
+}) {
+  return (
+    <main className="layout">
+      <section className="left">
+        <nav className="trail">
+          <span><button className="link" onClick={onBackToPc}>This PC</button><span className="sep">›</span></span>
+          {peek.parent && <span><button className="link" onClick={() => onBrowse(peek.parent!)}>↑ Up</button><span className="sep">›</span></span>}
+          <b>{peek.name}</b>
+        </nav>
+        <div className="folder-head">
+          <div className="mono small" style={{ overflow: "hidden", textOverflow: "ellipsis" }} title={peek.path}>{peek.path}</div>
+          <div className="muted small" style={{ marginTop: 4 }}>{peek.folders.length} folders · {peek.files.length} files (instant browse — no disk crawl)</div>
+          {peek.unreadable && <div className="warn">Could not read this folder (permission).</div>}
+        </div>
+        <ul className="folder-list">
+          {peek.folders.map(f => (
+            <li key={f.path} onClick={() => onBrowse(f.path)} onContextMenu={e => { e.preventDefault(); onReveal(f.path); }} title={`${f.path}\nClick to browse instantly · Right-click to reveal`}>
+              <div className="row"><span className="name">📁 {f.name}</span><span className="muted small">›</span></div>
+            </li>
+          ))}
+          {peek.files.map(f => (
+            <li key={f.path} className="file" onContextMenu={e => { e.preventDefault(); onReveal(f.path); }}>
+              <div className="row"><span className="name"><i className="dot" style={{ background: FAMILY_COLORS[familyOf(f.name)] }} />{f.name}</span><span className="size">{formatBytes(f.size)}</span></div>
+            </li>
+          ))}
+        </ul>
+      </section>
+
+      <section className="center">
+        <div className="center-bar">
+          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+            <button className="back-btn" onClick={onBackToPc}>← This PC</button>
+            {peek.parent && <button className="back-btn" onClick={() => onBrowse(peek.parent!)}>↑ Up</button>}
+            <span className="center-label">On-demand browse · {peek.path}</span>
+          </div>
+          <button className="primary" disabled={scanning} onClick={() => onScan(peek.path)}>▶ Scan &amp; Map {peek.name}</button>
+        </div>
+        <div className="peek-stage">
+          <div className="peek-hero">
+            <h3>On-demand view of <span className="mono">{peek.path}</span></h3>
+            <p className="muted">Browse directly to any subfolder below without scanning the entire drive — then click <b>Scan &amp; Map</b> only on the exact folder you want to visualize in 3D City / 2D Map (results are cached for instant reopen).</p>
+            <div style={{ display: "flex", gap: 8, justifyContent: "center", flexWrap: "wrap", marginTop: 10 }}>
+              <button className="primary" disabled={scanning} onClick={() => onScan(peek.path)}>▶ Scan &amp; Map {peek.name}</button>
+              <button onClick={() => onReveal(peek.path)}>↗ Show in File Manager</button>
+            </div>
+          </div>
+          {peek.folders.length > 0 && (
+            <div className="peek-grid">
+              {peek.folders.map(f => (
+                <div key={f.path} className="peek-tile" onClick={() => onBrowse(f.path)} onDoubleClick={() => onScan(f.path)} title={`Click to open ${f.name} · Double-click to scan & map ${f.name}`}>
+                  <div className="row"><span className="name">📁 <b>{f.name}</b></span></div>
+                  <div className="peek-tile-actions">
+                    <button className="link" onClick={e => { e.stopPropagation(); onBrowse(f.path); }}>Browse ›</button>
+                    <button className="link" disabled={scanning} onClick={e => { e.stopPropagation(); onScan(f.path); }}>▶ Scan</button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </section>
+
+      <aside className="right">
+        <RecommendationsCard items={recs} onAction={onRecAction} />
+        {mem && <MemorySummaryCard mem={mem} onOpenMemory={onOpenMemory} />}
+        <div className="card">
+          <div className="card-title">Why instant browse?</div>
+          <div className="muted small">Opening a drive here reads only the current folder in &lt;5 ms. Pick a subfolder (like your user folder or a project) and click <b>▶ Scan</b> to build a fast, cached 3D City without waiting for the whole disk.</div>
+        </div>
+      </aside>
+    </main>
+  );
+}
+
 function SystemOverview({
-  volumes, home, mem, mode, chooseMode, city, folderView, scanning, hasLastScan, onScan, onOpenDrive, onReveal, onOpenMemory, onReturnToScan, cachedAt, recs, onRecAction,
+  volumes, home, mem, mode, chooseMode, city, folderView, scanning, hasLastScan, onOpenPath, onScan, onOpenDrive, onReveal, onOpenMemory, onReturnToScan, cachedAt, recs, onRecAction,
 }: {
   volumes: Volume[];
   home: string | null;
@@ -497,6 +629,7 @@ function SystemOverview({
   folderView: FolderView;
   scanning: boolean;
   hasLastScan: boolean;
+  onOpenPath: (p: string) => void;
   onScan: (p: string, force?: boolean) => void;
   onOpenDrive: (id: number) => void;
   onReveal: (path: string) => void;
@@ -524,19 +657,19 @@ function SystemOverview({
             const low = v.free / (v.total || 1) < 0.05;
             const ts = cachedAt(v.mount);
             return (
-              <li key={v.mount} onClick={() => !scanning && onScan(v.mount)} onContextMenu={e => { e.preventDefault(); onReveal(v.mount); }} title={ts ? `Cached snapshot (${ago(ts) || "recent"}) — click to open instantly` : `Click to scan ${v.mount} · Right-click to open in Explorer`}>
+              <li key={v.mount} onClick={() => !scanning && onOpenPath(v.mount)} onContextMenu={e => { e.preventDefault(); onReveal(v.mount); }} title={ts ? `Cached snapshot (${ago(ts) || "recent"}) — click to open 3D City instantly` : `Click to browse ${v.mount} instantly on-demand · Right-click to reveal`}>
                 <div className="row">
                   <span className="name">💾 {v.mount.replace(/\\$/, "")}{v.name ? ` · ${v.name}` : ""}{ts ? " ⚡" : ""}</span>
                   <span className="size">{formatBytes(used)}</span>
                 </div>
                 <div className="bar"><div style={{ width: percent(used, v.total || 1).replace("<0.1%", "0%"), background: low ? "#EF4444" : undefined }} /></div>
-                <div className="muted small">{formatBytes(v.free)} free of {formatBytes(v.total)} ({percent(used, v.total || 1)} used){ts ? ` · cached ${ago(ts) || "now"}` : ""}</div>
+                <div className="muted small">{formatBytes(v.free)} free of {formatBytes(v.total)} ({percent(used, v.total || 1)} used){ts ? ` · cached ${ago(ts) || "now"}` : " · instant browse"}</div>
               </li>
             );
           })}
           {home && (
-            <li onClick={() => !scanning && onScan(home)} title={`Scan your personal user folder (${home})`}>
-              <div className="row"><span className="name">🏠 My home folder</span><span className="size">Quick</span></div>
+            <li onClick={() => !scanning && onOpenPath(home)} title={`Browse or open your personal user folder (${home})`}>
+              <div className="row"><span className="name">🏠 My home folder{cachedAt(home) ? " ⚡" : ""}</span><span className="size">Quick</span></div>
               <div className="muted small mono">{home}</div>
             </li>
           )}
