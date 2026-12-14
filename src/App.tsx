@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useState } from "react";
-import { api, CityView as CityData, FolderView, ScanProgress, Summary, Volume } from "./api";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { api, CityView as ApiCityView, FolderView, ScanProgress, Summary, Volume } from "./api";
+import { buildSystemCity, type CityData } from "./city";
 import { Treemap } from "./TreemapView";
 import { CityView } from "./CityView";
 import { CleanupView } from "./CleanupView";
@@ -23,9 +24,10 @@ export default function App() {
   const [phase, setPhase] = useState<Phase>({ kind: "idle" });
   const [summary, setSummary] = useState<Summary | null>(null);
   const [view, setView] = useState<FolderView | null>(null);
+  const [showOverview, setShowOverview] = useState(true);
   const [error, setError] = useState("");
   const [mode, setMode] = useState<ViewMode>(() => (localStorage.getItem(VIEW_KEY) === "classic" ? "classic" : "city"));
-  const [city, setCity] = useState<CityData | null>(null);
+  const [city, setCity] = useState<ApiCityView | null>(null);
   const [section, setSection] = useState<Section>("storage");
   const [mem, setMem] = useState<MemorySample | null>(null);
   const chooseMode = (m: ViewMode) => { setMode(m); localStorage.setItem(VIEW_KEY, m); };
@@ -46,12 +48,12 @@ export default function App() {
   useEffect(() => {
     api.listVolumes().then(setVolumes).catch(() => {});
     api.homeFolder().then(setHome).catch(() => {});
-    api.scanSummary().then(s => { if (s) { setSummary(s); setPhase({ kind: "done" }); open(0); } }).catch(() => {});
+    api.scanSummary().then(s => { if (s) { setSummary(s); setPhase({ kind: "done" }); setShowOverview(false); open(0); } }).catch(() => {});
     api.memoryNow().then(x => x && setMem(x)).catch(() => {});
     const offs = [
       api.onStarted(path => setPhase(ph => (ph.kind === "scanning" ? ph : { kind: "scanning", path, progress: null }))),
       api.onProgress(p => setPhase(ph => (ph.kind === "scanning" ? { ...ph, progress: p } : ph))),
-      api.onDone(s => { setSummary(s); setPhase({ kind: "done" }); open(0); }),
+      api.onDone(s => { setSummary(s); setPhase({ kind: "done" }); setShowOverview(false); open(0); }),
       api.onMemory(setMem),
       api.onOpenView(target => {
         if (target === "memory") setSection("memory");
@@ -65,6 +67,7 @@ export default function App() {
   async function scan(path: string) {
     setError("");
     setSection("storage");
+    setShowOverview(false);
     try {
       await api.startScan(path);
       setPhase({ kind: "scanning", path, progress: null });
@@ -72,6 +75,33 @@ export default function App() {
       setError(String(e?.message || e));
     }
   }
+
+  const sysOverview = useMemo(() => buildSystemCity(volumes), [volumes]);
+  const sysFolderView = useMemo<FolderView>(() => {
+    const totalUsed = volumes.reduce((s, v) => s + Math.max(0, v.total - v.free), 0);
+    return {
+      folder: { id: 0, name: "This PC (All Drives)", path: "This PC", size: totalUsed, files: 0, cloudBytes: 0, newest: 0, hasChildren: volumes.length > 0 },
+      trail: [],
+      folders: volumes.map((v, i) => ({
+        id: i + 1,
+        name: v.name ? `${v.mount.replace(/\\$/, "")} · ${v.name}` : v.mount.replace(/\\$/, ""),
+        path: v.mount,
+        size: Math.max(0, v.total - v.free),
+        files: 0,
+        cloudBytes: 0,
+        newest: 0,
+        hasChildren: true,
+      })),
+      files: [],
+      smallBytes: 0,
+      smallFiles: 0,
+      unreadable: false,
+    };
+  }, [volumes]);
+  const openDriveFromOverview = useCallback((id: number) => {
+    const mount = sysOverview.mountById[id];
+    if (mount) scan(mount);
+  }, [sysOverview]);
 
   const scanning = phase.kind === "scanning";
   return (
@@ -152,12 +182,29 @@ export default function App() {
 
       {section === "cleanup" && <CleanupView onClose={() => setSection("storage")} />}
 
-      {section === "storage" && !summary && !scanning && <Welcome volumes={volumes} onScan={scan} home={home} mem={mem} onOpenMemory={() => setSection("memory")} />}
+      {section === "storage" && (showOverview || !summary || !view) && (
+        <SystemOverview
+          volumes={volumes}
+          home={home}
+          mem={mem}
+          mode={mode}
+          chooseMode={chooseMode}
+          city={sysOverview.city}
+          folderView={sysFolderView}
+          scanning={scanning}
+          hasLastScan={Boolean(summary && view)}
+          onScan={scan}
+          onOpenDrive={openDriveFromOverview}
+          onReveal={reveal}
+          onOpenMemory={() => setSection("memory")}
+          onReturnToScan={() => setShowOverview(false)}
+        />
+      )}
 
-      {section === "storage" && summary && view && (
+      {section === "storage" && !showOverview && summary && view && (
         <main className="layout">
           <section className="left">
-            <Trail view={view} onOpen={open} />
+            <Trail view={view} onOpen={open} onSystem={() => setShowOverview(true)} />
             <div className="folder-head">
               <div className="folder-size">{formatBytes(view.folder.size)}</div>
               <div className="muted">{view.folder.files.toLocaleString()} files · last change {ago(view.folder.newest) || "unknown"}</div>
@@ -182,17 +229,20 @@ export default function App() {
 
           <section className="center">
             <div className="center-bar">
-              <span className="center-label">
-                Disk visualization
-                <Tip text="Two ways to view the same scanned folder: 3D City turns folders into buildings (taller = bigger, cranes = changed this week). 2D Map shows flat rectangles sized by disk usage (treemap)." />
-              </span>
+              <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                <button className="back-btn" onClick={() => setShowOverview(true)} title="Return to the whole-computer view (This PC · All Drives)">← This PC</button>
+                <span className="center-label">
+                  Disk visualization
+                  <Tip text="Two ways to view the same scanned folder: 3D City turns folders into buildings (taller = bigger, cranes = changed this week). 2D Map shows flat rectangles sized by disk usage (treemap)." />
+                </span>
+              </div>
               <div className="mode-switch" role="tablist" aria-label="Disk visualization style">
                 <button role="tab" aria-selected={mode === "city"} className={mode === "city" ? "on" : ""} onClick={() => chooseMode("city")} title="3D City: each folder is a building (taller = bigger)">🏙 3D City</button>
                 <button role="tab" aria-selected={mode === "classic"} className={mode === "classic" ? "on" : ""} onClick={() => chooseMode("classic")} title="2D Map: flat treemap where each rectangle's area matches its size">▦ 2D Map</button>
               </div>
             </div>
             {mode === "city" && city && city.folder.id === view.folder.id ? (
-              <CityView data={city} onOpen={open} onReveal={reveal} onUp={view.trail.length ? () => open(view.trail[view.trail.length - 1].id) : null} />
+              <CityView data={city} onOpen={open} onReveal={reveal} onUp={view.trail.length ? () => open(view.trail[view.trail.length - 1].id) : () => setShowOverview(true)} />
             ) : mode === "city" ? (
               <div className="city loading">Building the city…</div>
             ) : (
@@ -316,42 +366,119 @@ function MemorySummaryCard({ mem, onOpenMemory, wide }: { mem: MemorySample; onO
   );
 }
 
-function Welcome({ volumes, onScan, home, mem, onOpenMemory }: { volumes: Volume[]; onScan: (p: string) => void; home: string | null; mem: MemorySample | null; onOpenMemory: () => void }) {
+function SystemOverview({
+  volumes, home, mem, mode, chooseMode, city, folderView, scanning, hasLastScan, onScan, onOpenDrive, onReveal, onOpenMemory, onReturnToScan,
+}: {
+  volumes: Volume[];
+  home: string | null;
+  mem: MemorySample | null;
+  mode: ViewMode;
+  chooseMode: (m: ViewMode) => void;
+  city: CityData;
+  folderView: FolderView;
+  scanning: boolean;
+  hasLastScan: boolean;
+  onScan: (p: string) => void;
+  onOpenDrive: (id: number) => void;
+  onReveal: (path: string) => void;
+  onOpenMemory: () => void;
+  onReturnToScan: () => void;
+}) {
+  const totalCap = volumes.reduce((s, v) => s + v.total, 0);
+  const totalFree = volumes.reduce((s, v) => s + v.free, 0);
+  const totalUsed = Math.max(0, totalCap - totalFree);
   return (
-    <div className="welcome">
-      <div className="welcome-logo"><CraneLogo size={96} /></div>
-      <h1>Choose your map</h1>
-      <p className="muted">Every folder becomes a building: the bigger it is, the taller it stands. XTRUCTURE only reads; nothing is moved or deleted.</p>
-      {mem && <MemorySummaryCard mem={mem} onOpenMemory={onOpenMemory} wide />}
-      <div className="volumes">
-        {volumes.map(v => {
-          const used = v.total - v.free;
-          const low = v.free / (v.total || 1) < 0.05;
-          return (
-            <button key={v.mount} className={`volume${low ? " low" : ""}`} onClick={() => onScan(v.mount)}>
-              <div className="row"><span className="volume-name">{v.mount.replace(/\\$/, "")}</span><span className="muted">{v.name}</span></div>
-              <div className="meter-label"><span>Storage</span><span>{percent(used, v.total || 1)}</span></div>
-              <div className="bar big"><div style={{ width: percent(used, v.total || 1).replace("<0.1%", "0%") }} /></div>
-              <div className="muted">{formatBytes(used)} used · <b>{formatBytes(v.free)} free</b> of {formatBytes(v.total)}</div>
-              <span className="volume-play">▶ Build this city</span>
-            </button>
-          );
-        })}
-        {home && (
-          <button className="volume" onClick={() => onScan(home)}>
-            <span className="volume-name">My home folder</span>
-            <div className="muted mono">{home}</div>
-            <span className="volume-play">▶ Build this city</span>
-          </button>
+    <main className="layout">
+      <section className="left">
+        <nav className="trail"><b>This PC (All Drives)</b></nav>
+        <div className="folder-head">
+          <div className="folder-size">{formatBytes(totalUsed)}</div>
+          <div className="muted">{formatBytes(totalFree)} free of {formatBytes(totalCap)} across {volumes.length} {volumes.length === 1 ? "drive" : "drives"}</div>
+          <div className="muted small">Click any drive to scan its folders in detail.</div>
+        </div>
+        <ul className="folder-list">
+          {volumes.map(v => {
+            const used = Math.max(0, v.total - v.free);
+            const low = v.free / (v.total || 1) < 0.05;
+            return (
+              <li key={v.mount} onClick={() => !scanning && onScan(v.mount)} onContextMenu={e => { e.preventDefault(); onReveal(v.mount); }} title={`Click to scan ${v.mount} · Right-click to open in Explorer`}>
+                <div className="row">
+                  <span className="name">💾 {v.mount.replace(/\\$/, "")}{v.name ? ` · ${v.name}` : ""}</span>
+                  <span className="size">{formatBytes(used)}</span>
+                </div>
+                <div className="bar"><div style={{ width: percent(used, v.total || 1).replace("<0.1%", "0%"), background: low ? "#EF4444" : undefined }} /></div>
+                <div className="muted small">{formatBytes(v.free)} free of {formatBytes(v.total)} ({percent(used, v.total || 1)} used)</div>
+              </li>
+            );
+          })}
+          {home && (
+            <li onClick={() => !scanning && onScan(home)} title={`Scan your personal user folder (${home})`}>
+              <div className="row"><span className="name">🏠 My home folder</span><span className="size">Quick</span></div>
+              <div className="muted small mono">{home}</div>
+            </li>
+          )}
+        </ul>
+      </section>
+
+      <section className="center">
+        <div className="center-bar">
+          <span className="center-label">
+            This PC · Whole-computer map
+            <Tip text="Live overview of all drives on your computer. Click any drive building (like C: or F:) to scan it and explore every folder inside in 3D City or 2D Map." />
+          </span>
+          <div className="mode-switch" role="tablist" aria-label="Disk visualization style">
+            <button role="tab" aria-selected={mode === "city"} className={mode === "city" ? "on" : ""} onClick={() => chooseMode("city")} title="3D City: each drive is a district (taller = bigger)">🏙 3D City</button>
+            <button role="tab" aria-selected={mode === "classic"} className={mode === "classic" ? "on" : ""} onClick={() => chooseMode("classic")} title="2D Map: flat treemap where each rectangle's area matches its size">▦ 2D Map</button>
+          </div>
+        </div>
+        {volumes.length === 0 ? (
+          <div className="city loading">Reading drives…</div>
+        ) : mode === "city" ? (
+          <CityView data={city} onOpen={onOpenDrive} onReveal={onReveal} onUp={null} />
+        ) : (
+          <>
+            <Treemap view={folderView} onOpen={onOpenDrive} onReveal={onReveal} />
+            <Legend />
+          </>
         )}
-      </div>
-    </div>
+      </section>
+
+      <aside className="right">
+        {mem && <MemorySummaryCard mem={mem} onOpenMemory={onOpenMemory} />}
+
+        <div className="card">
+          <div className="card-title">Whole computer storage</div>
+          <div className="big">{formatBytes(totalUsed)}</div>
+          <div className="muted">{formatBytes(totalFree)} free of {formatBytes(totalCap)} ({percent(totalUsed, totalCap || 1)} used)</div>
+          <div className="bar big" style={{ marginTop: 8 }}><div style={{ width: percent(totalUsed, totalCap || 1).replace("<0.1%", "0%") }} /></div>
+          {hasLastScan && (
+            <button className="primary" style={{ marginTop: 10, width: "100%" }} onClick={onReturnToScan}>
+              Return to last folder scan ›
+            </button>
+          )}
+        </div>
+
+        <div className="card">
+          <div className="card-title">Drill into a drive</div>
+          <div className="muted small" style={{ marginBottom: 8 }}>Click a drive in the 3D City / 2D Map or below to inspect every folder, biggest files, and age breakdown.</div>
+          <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+            {volumes.map(v => (
+              <button key={v.mount} disabled={scanning} onClick={() => onScan(v.mount)}>
+                ▶ Scan {v.mount.replace(/\\$/, "")} {v.name ? `(${v.name})` : ""}
+              </button>
+            ))}
+            {home && <button disabled={scanning} onClick={() => onScan(home)}>▶ Scan my home folder</button>}
+          </div>
+        </div>
+      </aside>
+    </main>
   );
 }
 
-function Trail({ view, onOpen }: { view: FolderView; onOpen: (id: number) => void }) {
+function Trail({ view, onOpen, onSystem }: { view: FolderView; onOpen: (id: number) => void; onSystem: () => void }) {
   return (
     <nav className="trail">
+      <span><button className="link" onClick={onSystem} title="Back to all drives on This PC">This PC</button><span className="sep">›</span></span>
       {view.trail.map(t => (
         <span key={t.id}><button className="link" onClick={() => onOpen(t.id)}>{t.name}</button><span className="sep">›</span></span>
       ))}

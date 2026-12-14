@@ -159,3 +159,38 @@ export function shade(hex: string, factor: number): string {
   const c = [(n >> 16) & 255, (n >> 8) & 255, n & 255].map(v => Math.max(0, Math.min(255, Math.round(v * factor))));
   return `#${c.map(v => v.toString(16).padStart(2, "0")).join("")}`;
 }
+
+export interface DriveInfo { mount: string; name: string; total: number; free: number }
+
+/**
+ * Instant whole-computer City view built directly from mounted drives (0 ms, no
+ * disk crawl). Each drive is a district with Used space and Free space buildings;
+ * clicking any drive's id (1..N) triggers a detailed scan of that drive.
+ */
+export function buildSystemCity(volumes: DriveInfo[]): { city: CityData; mountById: Record<number, string> } {
+  const total = volumes.reduce((s, v) => s + v.total, 0);
+  const mountById: Record<number, string> = {};
+  const districts = volumes.map((v, i) => {
+    const id = i + 1;
+    mountById[id] = v.mount;
+    const label = v.mount.replace(/\\$/, "");
+    const title = v.name ? `${label} · ${v.name}` : label;
+    const used = Math.max(0, v.total - v.free);
+    const buildings: CityBuildingData[] = [];
+    if (used > 0) buildings.push({ id, name: `${label} Used`, size: used, kind: "folder", newest: 0 });
+    if (v.free > 0) buildings.push({ id, name: `${label} Free`, size: v.free, kind: "rest", newest: 0 });
+    return {
+      folder: { id, name: title, path: v.mount, size: v.total, newest: 0 },
+      buildings,
+    };
+  });
+  return {
+    city: {
+      folder: { id: 0, name: "This PC (All Drives)", path: "This PC", size: total, newest: 0 },
+      trail: [],
+      districts,
+      loose: [],
+    },
+    mountById,
+  };
+}

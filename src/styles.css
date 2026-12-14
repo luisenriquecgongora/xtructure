@@ -343,6 +343,7 @@ html:has(.mini-bar), html:has(.mini-bar) body, html:has(.mini-bar) #root { heigh
 .mini-btn { margin-left: auto; }
 .center-bar { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .center-label { font-family: var(--display); font-size: 11px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); }
+.back-btn { padding: 4px 10px; font-size: 12px; }
 .mem-btn { display: inline-flex; align-items: center; gap: 6px; }
 .mem-pills { display: inline-flex; gap: 4px; }
 .mem-pill { font-size: 10px; font-weight: 700; padding: 1px 5px; border-radius: 5px; border: 1px solid currentColor; background: rgba(11, 18, 32, .45); letter-spacing: .02em; }
