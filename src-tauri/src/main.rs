@@ -8,6 +8,7 @@ mod insights;
 mod monitor;
 mod scan;
 
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
@@ -35,6 +36,8 @@ impl From<&str> for ApiError {
 #[derive(Default)]
 struct AppState {
     scan: Mutex<Option<Arc<scan::Scan>>>,
+    /// Per-root in-memory cache of completed scans so switching between C: and F: is instant.
+    scan_cache: Mutex<HashMap<String, Arc<scan::Scan>>>,
     progress: Mutex<Option<Arc<scan::Progress>>>,
     /// Folder of the last scan started, for Rescan in the mini window.
     last_root: Mutex<Option<String>>,
@@ -172,15 +175,59 @@ fn home_folder() -> Option<String> {
     std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map(|p| PathBuf::from(p).to_string_lossy().into_owned())
 }
 
-/// Starts scanning `path` in the background. Progress arrives as `scan-progress`
-/// events; `scan-done` carries the summary (or `scan-error`).
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct CachedScanInfo {
+    path: String,
+    scanned_at: i64,
+}
+
+/// Lists cached drive/folder snapshots (in RAM + on disk) so the UI can show
+/// which drives open instantaneously without re-crawling.
 #[tauri::command]
-fn start_scan(app: tauri::AppHandle, state: State<'_, AppState>, path: String) -> Result<(), ApiError> {
+fn cached_scans(state: State<'_, AppState>) -> Vec<CachedScanInfo> {
+    let mut by_key: HashMap<String, CachedScanInfo> = HashMap::new();
+    if let Some(dir) = state.data_dir.lock().unwrap().clone() {
+        for (path, scanned_at) in scan::list_cached(&dir) {
+            by_key.insert(scan::cache_key(&path), CachedScanInfo { path, scanned_at });
+        }
+    }
+    for (k, s) in state.scan_cache.lock().unwrap().iter() {
+        by_key.insert(
+            k.clone(),
+            CachedScanInfo { path: s.root_path.to_string_lossy().into_owned(), scanned_at: s.scanned_at },
+        );
+    }
+    by_key.into_values().collect()
+}
+
+/// Opens a cached snapshot for `path` instantly when available (unless `force` is true),
+/// or starts scanning `path` in the background. Progress arrives as `scan-progress`;
+/// `scan-done` carries the summary.
+#[tauri::command]
+fn start_scan(app: tauri::AppHandle, state: State<'_, AppState>, path: String, force: Option<bool>) -> Result<(), ApiError> {
     let root = PathBuf::from(&path);
     if !root.is_dir() {
         return Err(format!("{path} is not a folder").into());
     }
     *state.last_root.lock().unwrap() = Some(path.clone());
+    let key = scan::cache_key(&path);
+
+    if !force.unwrap_or(false) {
+        let cached = state.scan_cache.lock().unwrap().get(&key).cloned().or_else(|| {
+            let dir = state.data_dir.lock().unwrap().clone()?;
+            let loaded = Arc::new(scan::load_cache(&dir, &path)?);
+            state.scan_cache.lock().unwrap().insert(key.clone(), loaded.clone());
+            Some(loaded)
+        });
+        if let Some(hit) = cached {
+            let summary = insights::summary(&hit);
+            *state.scan.lock().unwrap() = Some(hit);
+            let _ = app.emit("scan-done", summary);
+            return Ok(());
+        }
+    }
+
     let _ = app.emit("scan-started", path.clone());
     {
         let mut cur = state.progress.lock().unwrap();
@@ -208,7 +255,8 @@ fn start_scan(app: tauri::AppHandle, state: State<'_, AppState>, path: String) -
     });
 
     std::thread::spawn(move || {
-        let result = scan::run(&root, threads, &progress);
+        let mut result = scan::run(&root, threads, &progress);
+        result.scanned_at = unix_now();
         let state = app.state::<AppState>();
         // A newer scan may have started meanwhile; only the current one is kept.
         let current = state.progress.lock().unwrap().as_ref().map(|p| Arc::ptr_eq(p, &progress)).unwrap_or(false);
@@ -216,7 +264,15 @@ fn start_scan(app: tauri::AppHandle, state: State<'_, AppState>, path: String) -
             return;
         }
         let summary = insights::summary(&result);
-        *state.scan.lock().unwrap() = Some(Arc::new(result));
+        let arc = Arc::new(result);
+        *state.scan.lock().unwrap() = Some(arc.clone());
+        if !arc.cancelled {
+            state.scan_cache.lock().unwrap().insert(key, arc.clone());
+            if let Some(dir) = state.data_dir.lock().unwrap().clone() {
+                let to_save = arc.clone();
+                std::thread::spawn(move || scan::save_cache(&dir, &to_save));
+            }
+        }
         *state.progress.lock().unwrap() = None;
         drop(progress);
         let _ = app.emit("scan-done", summary);
@@ -282,11 +338,11 @@ async fn clean(state: State<'_, AppState>, paths: Vec<String>) -> Result<cleanup
         .map_err(|e| ApiError::from(e.to_string()))
 }
 
-/// Scans the last scanned folder again.
+/// Forces a fresh scan of the last scanned folder (bypassing the cache).
 #[tauri::command]
 fn rescan(app: tauri::AppHandle, state: State<'_, AppState>) -> Result<(), ApiError> {
     let root = state.last_root.lock().unwrap().clone().ok_or("nothing scanned yet")?;
-    start_scan(app, state, root)
+    start_scan(app, state, root, Some(true))
 }
 
 /// Which edge of the screen the mini bar is docked to.
@@ -1004,7 +1060,7 @@ fn main() {
                 _ => {}
             }
         })
-        .invoke_handler(tauri::generate_handler![list_volumes, home_folder, start_scan, cancel_scan, scan_summary, folder, city, find_cleanup, clean, memory_now, memory_history, memory_alerts, unload_model, rescan, open_mini, get_mini_dock, dock_mini, show_mini_menu, set_mini_width, set_mini_height, expand_main, reveal])
+        .invoke_handler(tauri::generate_handler![list_volumes, home_folder, cached_scans, start_scan, cancel_scan, scan_summary, folder, city, find_cleanup, clean, memory_now, memory_history, memory_alerts, unload_model, rescan, open_mini, get_mini_dock, dock_mini, show_mini_menu, set_mini_width, set_mini_height, expand_main, reveal])
         .build(tauri::generate_context!())
         .expect("error while building XTRUCTURE")
         .run(|app, event| {

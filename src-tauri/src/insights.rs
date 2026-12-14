@@ -68,6 +68,7 @@ pub struct Summary {
     pub unreadable: u64,
     pub seconds: f64,
     pub cancelled: bool,
+    pub scanned_at: i64,
     pub heavy: Vec<FolderItem>,
     pub top_files: Vec<TopFile>,
     pub by_ext: Vec<(String, u64)>,
@@ -231,6 +232,7 @@ pub fn summary(scan: &Scan) -> Summary {
         unreadable: scan.unreadable,
         seconds: scan.seconds,
         cancelled: scan.cancelled,
+        scanned_at: scan.scanned_at,
         heavy: heavy_folders(&scan.nodes, 10, MAX_SHARE).into_iter().map(|id| item(scan, id)).collect(),
         top_files: scan
             .top_files
