@@ -277,7 +277,8 @@ html:has(.mini-bar), html:has(.mini-bar) body, html:has(.mini-bar) #root { heigh
 .gauge, .panel-card { background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); padding: 10px 12px; }
 .gauge.danger { border-color: #EF4444; box-shadow: 0 0 0 2px rgba(239, 68, 68, .2); }
 .gauge.warn { border-color: #F59E0B; }
-.g-label { font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: #64748B; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.g-label { display: flex; align-items: center; gap: 4px; font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: #94A3B8; overflow: visible; }
+.g-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .g-pct { font-size: 30px; font-weight: 800; line-height: 1.1; }
 .g-bar { position: relative; height: 8px; border-radius: 4px; background: #E2E8F0; overflow: hidden; margin: 4px 0; }
 .g-bar span { display: block; height: 100%; }
@@ -335,3 +336,19 @@ html:has(.mini-bar), html:has(.mini-bar) body, html:has(.mini-bar) #root { heigh
 .g-bar { background: #1E293B; }
 .g-bar i { background: #F8FAFC; }
 .prog td { border-bottom: 1px solid rgba(148, 163, 184, .15); }
+
+/* Live RAM & GPU pills in the header and summary card in the full view */
+.mem-btn { display: inline-flex; align-items: center; gap: 6px; }
+.mem-pills { display: inline-flex; gap: 4px; }
+.mem-pill { font-size: 10px; font-weight: 700; padding: 1px 5px; border-radius: 5px; border: 1px solid currentColor; background: rgba(11, 18, 32, .45); letter-spacing: .02em; }
+.mem-btn.on-yellow .mem-pill { background: rgba(11, 18, 32, .14); border-color: rgba(11, 18, 32, .45) !important; }
+.mem-card .card-title { margin-bottom: 6px; align-items: center; }
+.mem-rows { display: flex; flex-direction: column; gap: 8px; }
+.mem-row { cursor: pointer; padding: 4px 5px; margin: -4px -5px; border-radius: 6px; }
+.mem-row:hover { background: var(--panel-2); }
+.mem-row .sub { font-size: 11px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-top: 2px; }
+.mem-card-wide { margin-top: 20px; text-align: left; }
+.mem-card-wide .mem-rows { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+.mb-mem { cursor: pointer; padding: 2px 3px; border-radius: 5px; }
+.mb-mem:hover { background: #1E293B; }
+.mb-resize { width: 4px; }

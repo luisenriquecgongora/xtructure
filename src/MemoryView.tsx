@@ -6,15 +6,16 @@ import { api } from "./api";
 import { formatBytes } from "./format";
 import {
   asShares, downsample, type Level, LEVEL_COLORS, levelOf, mainGpu, type MemoryAlert, type MemoryPoint, type MemorySample,
-  modelSplit, RANGES, type RangeKey, readSpeed,
+  modelSplit, RANGES, type RangeKey, readSpeed, topConsumers,
 } from "./memory";
+import { Tip } from "./Tip";
 
-function Gauge({ label, used, limit, note }: { label: string; used: number; limit: number; note?: string }) {
+function Gauge({ label, used, limit, note, tip, tipAlign }: { label: string; used: number; limit: number; note?: string; tip?: string; tipAlign?: "left" }) {
   const level: Level = levelOf(used, limit);
   const pct = limit ? Math.round((used / limit) * 100) : 0;
   return (
     <div className={`gauge ${level}`}>
-      <div className="g-label">{label}</div>
+      <div className="g-label"><span className="g-title">{label}</span>{tip && <Tip text={tip} align={tipAlign} />}</div>
       <div className="g-pct" style={{ color: LEVEL_COLORS[level] }}>{pct}%</div>
       <div className="g-bar"><span style={{ width: `${pct}%`, background: LEVEL_COLORS[level] }} /><i style={{ left: "90%" }} /></div>
       <div className="g-nums">{formatBytes(used)} of {formatBytes(limit)}</div>
@@ -98,13 +99,35 @@ export function MemoryView({ onClose }: { onClose: () => void }) {
       {!s ? <div className="muted cleanup-loading">Reading memory…</div> : (
         <div className="memory-grid">
           <section className="gauges">
-            <Gauge label="RAM" used={s.ramUsed} limit={s.ramTotal} />
-            <Gauge label="Memory limit" used={s.commitUsed} limit={s.commitLimit} note="RAM + page file. When full, programs crash." />
-            {gpu ? <Gauge label={`VRAM · ${gpu.name.replace(/^NVIDIA GeForce /, "")}`} used={gpu.used} limit={gpu.total}
-              note={[gpu.temp != null ? `${gpu.temp} °C` : null, gpu.load != null ? `${gpu.load} % busy` : null].filter(Boolean).join(" · ") || undefined} />
-              : <div className="gauge"><div className="g-label">VRAM</div><div className="muted small">No dedicated GPU found.</div></div>}
+            <Gauge
+              label="RAM"
+              used={s.ramUsed}
+              limit={s.ramTotal}
+              note={(() => { const top = topConsumers(s, "ram", 1)[0]; return top ? `Biggest: ${top.name} (${formatBytes(top.bytes)})` : undefined; })()}
+              tip="Physical system memory used by running programs. Above 85–90%, Windows starts moving data to the disk page file, which feels noticeably slower."
+            />
+            <Gauge
+              label="Memory limit"
+              used={s.commitUsed}
+              limit={s.commitLimit}
+              note="RAM + page file. When full, programs crash."
+              tip="Windows commit charge: all memory promised to apps across physical RAM plus the disk page file. If this reaches 100%, apps fail to allocate memory or crash."
+            />
+            {gpu ? <Gauge
+              label={`VRAM · ${gpu.name.replace(/^NVIDIA GeForce /, "")}`}
+              used={gpu.used}
+              limit={gpu.total}
+              note={[
+                gpu.temp != null ? `${Math.round(gpu.temp)} °C` : null,
+                gpu.load != null ? `${Math.round(gpu.load)}% compute` : null,
+                (() => { const top = topConsumers(s, "gpu", 1)[0]; return top ? `Top: ${top.name} (${formatBytes(top.bytes)})` : null; })(),
+              ].filter(Boolean).join(" · ") || undefined}
+              tip="Dedicated GPU video memory (VRAM), not GPU speed. Used by AI models, 3D apps, browsers and Windows display. When full, local models spill into slower system RAM."
+              tipAlign="left"
+            />
+              : <div className="gauge"><div className="g-label">VRAM <Tip align="left" text="Dedicated GPU video memory. No dedicated GPU was detected on this machine." /></div><div className="muted small">No dedicated GPU found.</div></div>}
             <div className="gauge">
-              <div className="g-label">Disk reads</div>
+              <div className="g-label">Disk reads <Tip align="left" text="Live read speed per drive. Useful for spotting when a large AI model or game is still loading off disk." /></div>
               {reading.length ? reading.map(({ d, speed }) => <div key={d.mount} className="g-read"><b>{d.mount.replace(/\\$/, "")}</b> {d.name} <span>{speed}</span></div>)
                 : <div className="muted small">Idle. Shows the speed while a model loads from a drive.</div>}
             </div>
@@ -119,7 +142,7 @@ export function MemoryView({ onClose }: { onClose: () => void }) {
           </section>
 
           <section className="panel-card">
-            <h3>Local models {s.ollama ? <span className="muted small">· Ollama</span> : null}</h3>
+            <h3>Local models {s.ollama ? <span className="muted small">· Ollama</span> : null} <Tip text="Models currently kept in memory by local Ollama. Green sits in fast GPU VRAM; red spilled into slower system RAM (CPU). Unload frees memory immediately." /></h3>
             {!s.ollama ? <div className="muted small">Ollama is not running.</div>
               : s.models.length === 0 ? <div className="muted small">No model loaded. Ollama loads one when you use it and unloads it after a few idle minutes.</div>
               : s.models.map(m => {
@@ -137,7 +160,7 @@ export function MemoryView({ onClose }: { onClose: () => void }) {
           </section>
 
           <section className="panel-card">
-            <h3>Biggest programs</h3>
+            <h3>Biggest programs <Tip align="left" text="Top applications by combined RAM and VRAM (all child processes of an app are added together)." /></h3>
             <table className="prog">
               <thead><tr><th>Program</th><th>RAM</th><th>VRAM</th></tr></thead>
               <tbody>{s.programs.slice(0, 10).map(p => (

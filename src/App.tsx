@@ -5,6 +5,7 @@ import { CityView } from "./CityView";
 import { CleanupView } from "./CleanupView";
 import { MemoryView } from "./MemoryView";
 import { ago, FAMILY_COLORS, familyOf, formatBytes, percent } from "./format";
+import { LEVEL_COLORS, levelOf, mainGpu, type MemorySample, meterTooltip, pctOf, topConsumers } from "./memory";
 import { CraneLogo } from "./Logo";
 import { Tip } from "./Tip";
 
@@ -26,6 +27,7 @@ export default function App() {
   const [city, setCity] = useState<CityData | null>(null);
   const [cleaning, setCleaning] = useState(false);
   const [memoryOpen, setMemoryOpen] = useState(false);
+  const [mem, setMem] = useState<MemorySample | null>(null);
   const chooseMode = (m: ViewMode) => { setMode(m); localStorage.setItem(VIEW_KEY, m); };
 
   // The city of the open folder, loaded when the City view is on.
@@ -45,10 +47,16 @@ export default function App() {
     api.listVolumes().then(setVolumes).catch(() => {});
     api.homeFolder().then(setHome).catch(() => {});
     api.scanSummary().then(s => { if (s) { setSummary(s); setPhase({ kind: "done" }); open(0); } }).catch(() => {});
+    api.memoryNow().then(x => x && setMem(x)).catch(() => {});
     const offs = [
       api.onStarted(path => setPhase(ph => (ph.kind === "scanning" ? ph : { kind: "scanning", path, progress: null }))),
       api.onProgress(p => setPhase(ph => (ph.kind === "scanning" ? { ...ph, progress: p } : ph))),
       api.onDone(s => { setSummary(s); setPhase({ kind: "done" }); open(0); }),
+      api.onMemory(setMem),
+      api.onOpenView(target => {
+        if (target === "memory") { setMemoryOpen(true); setCleaning(false); }
+        else if (target === "storage") { setMemoryOpen(false); setCleaning(false); }
+      }),
     ];
     return () => { offs.forEach(o => o.then(f => f())); };
   }, [open]);
@@ -80,7 +88,26 @@ export default function App() {
             <button role="tab" aria-selected={mode === "city"} className={mode === "city" ? "on" : ""} onClick={() => chooseMode("city")} title="City: each folder is a building. Taller = bigger.">🏙 City</button>
             <button role="tab" aria-selected={mode === "classic"} className={mode === "classic" ? "on" : ""} onClick={() => chooseMode("classic")} title="Map: a flat view where each rectangle's area matches its size">▦ Map</button>
           </div>}
-          <button className={memoryOpen ? "on-yellow" : ""} onClick={() => { setMemoryOpen(m => !m); setCleaning(false); }} title="RAM, VRAM and the memory limit: live, history, loaded models and alerts">🧠 Memory</button>
+          <button
+            className={`mem-btn${memoryOpen ? " on-yellow" : ""}`}
+            onClick={() => { setMemoryOpen(m => !m); setCleaning(false); }}
+            title={mem ? `${meterTooltip("ram", mem)}\n\n${meterTooltip("gpu", mem)}` : "RAM, VRAM and the memory limit: live, history, loaded models and alerts"}
+          >
+            🧠 Memory
+            {mem && (() => {
+              const gpu = mainGpu(mem);
+              const ramPct = pctOf(mem.ramUsed, mem.ramTotal);
+              const ramLvl = levelOf(mem.ramUsed, mem.ramTotal);
+              const gpuPct = gpu ? pctOf(gpu.used, gpu.total) : null;
+              const gpuLvl = gpu ? levelOf(gpu.used, gpu.total) : "ok";
+              return (
+                <span className="mem-pills">
+                  <span className="mem-pill" style={{ borderColor: LEVEL_COLORS[ramLvl], color: memoryOpen ? "#0B1220" : LEVEL_COLORS[ramLvl] }}>RAM {ramPct}%</span>
+                  {gpuPct != null && <span className="mem-pill" style={{ borderColor: LEVEL_COLORS[gpuLvl], color: memoryOpen ? "#0B1220" : LEVEL_COLORS[gpuLvl] }}>GPU {gpuPct}%</span>}
+                </span>
+              );
+            })()}
+          </button>
           <button className={cleaning ? "on-yellow" : ""} onClick={() => { setCleaning(c => !c); setMemoryOpen(false); }} title="Find files that are safe to remove (caches, old temp files, project build folders)">🧹 Clean up</button>
           <button onClick={() => api.openMini().catch(e => setError(String(e?.message || e)))} title="Shrink to a thin bar at the top of the screen that stays on top. Its ⤢ button brings this window back.">▭ Mini bar</button>
           {scanning ? <button className="danger" onClick={() => api.cancelScan()}>Cancel</button> : <button className="primary" disabled={!customPath.trim()} onClick={() => scan(customPath.trim())}>Scan</button>}
@@ -106,7 +133,7 @@ export default function App() {
 
       {cleaning && <CleanupView onClose={() => setCleaning(false)} />}
 
-      {!cleaning && !memoryOpen && !summary && !scanning && <Welcome volumes={volumes} onScan={scan} home={home} />}
+      {!cleaning && !memoryOpen && !summary && !scanning && <Welcome volumes={volumes} onScan={scan} home={home} mem={mem} onOpenMemory={() => setMemoryOpen(true)} />}
 
       {!cleaning && !memoryOpen && summary && view && (
         <main className="layout">
@@ -148,6 +175,8 @@ export default function App() {
           </section>
 
           <aside className="right">
+            {mem && <MemorySummaryCard mem={mem} onOpenMemory={() => setMemoryOpen(true)} />}
+
             <div className="card">
               <div className="card-title">Scan results</div>
               <div className="big">{formatBytes(summary.total)}</div>
@@ -198,12 +227,73 @@ export default function App() {
   );
 }
 
-function Welcome({ volumes, onScan, home }: { volumes: Volume[]; onScan: (p: string) => void; home: string | null }) {
+function MemorySummaryCard({ mem, onOpenMemory, wide }: { mem: MemorySample; onOpenMemory: () => void; wide?: boolean }) {
+  const gpu = mainGpu(mem);
+  const ramTop = topConsumers(mem, "ram", 1)[0];
+  const gpuTop = topConsumers(mem, "gpu", 1)[0];
+  const rows = [
+    {
+      key: "RAM",
+      kind: "ram" as const,
+      used: mem.ramUsed,
+      limit: mem.ramTotal,
+      sub: ramTop ? `Top: ${ramTop.name} (${formatBytes(ramTop.bytes)})` : `${formatBytes(mem.ramUsed)} / ${formatBytes(mem.ramTotal)}`,
+    },
+    ...(gpu ? [{
+      key: `GPU VRAM · ${gpu.name.replace(/^NVIDIA GeForce /, "")}`,
+      kind: "gpu" as const,
+      used: gpu.used,
+      limit: gpu.total,
+      sub: [
+        gpu.load != null ? `${Math.round(gpu.load)}% compute` : null,
+        gpu.temp != null ? `${Math.round(gpu.temp)} °C` : null,
+        gpuTop ? `Top: ${gpuTop.name} (${formatBytes(gpuTop.bytes)})` : null,
+      ].filter(Boolean).join(" · ") || `${formatBytes(gpu.used)} / ${formatBytes(gpu.total)}`,
+    }] : []),
+    {
+      key: "Memory limit",
+      kind: "max" as const,
+      used: mem.commitUsed,
+      limit: mem.commitLimit,
+      sub: `${formatBytes(mem.commitUsed)} of ${formatBytes(mem.commitLimit)} (RAM + page file)`,
+    },
+  ];
+  return (
+    <div className={`card mem-card${wide ? " mem-card-wide" : ""}`}>
+      <div className="card-title row">
+        <span>
+          Live RAM &amp; GPU
+          <Tip align="left" text="Live system memory (RAM), dedicated GPU video memory (VRAM), and Windows commit limit. Hover any bar to see which apps are using it, or open Details for 7-day history and model controls." />
+        </span>
+        <button className="link" onClick={onOpenMemory}>Details ›</button>
+      </div>
+      <div className="mem-rows">
+        {rows.map(r => {
+          const pct = pctOf(r.used, r.limit);
+          const lvl = levelOf(r.used, r.limit);
+          return (
+            <div key={r.key} className="mem-row" title={meterTooltip(r.kind, mem)} onClick={onOpenMemory}>
+              <div className="row small">
+                <span className="name">{r.key}</span>
+                <span className="size" style={{ color: LEVEL_COLORS[lvl] }}>{pct}% · {formatBytes(r.used)}</span>
+              </div>
+              <div className="bar"><div style={{ width: `${pct}%`, background: LEVEL_COLORS[lvl] }} /></div>
+              <div className="sub">{r.sub}</div>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+function Welcome({ volumes, onScan, home, mem, onOpenMemory }: { volumes: Volume[]; onScan: (p: string) => void; home: string | null; mem: MemorySample | null; onOpenMemory: () => void }) {
   return (
     <div className="welcome">
       <div className="welcome-logo"><CraneLogo size={96} /></div>
       <h1>Choose your map</h1>
       <p className="muted">Every folder becomes a building: the bigger it is, the taller it stands. XTRUCTURE only reads; nothing is moved or deleted.</p>
+      {mem && <MemorySummaryCard mem={mem} onOpenMemory={onOpenMemory} wide />}
       <div className="volumes">
         {volumes.map(v => {
           const used = v.total - v.free;
