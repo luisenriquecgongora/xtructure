@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { api, CityView as ApiCityView, FolderView, ScanProgress, Summary, Volume } from "./api";
+import { api, CachedScanInfo, CityView as ApiCityView, FolderView, ScanProgress, Summary, Volume } from "./api";
 import { buildSystemCity, type CityData } from "./city";
 import { Treemap } from "./TreemapView";
 import { CityView } from "./CityView";
@@ -21,6 +21,7 @@ type Phase = { kind: "idle" } | { kind: "scanning"; path: string; progress: Scan
 
 export default function App() {
   const [volumes, setVolumes] = useState<Volume[]>([]);
+  const [cached, setCached] = useState<CachedScanInfo[]>([]);
   const [home, setHome] = useState<string | null>(null);
   const [customPath, setCustomPath] = useState("");
   const [phase, setPhase] = useState<Phase>({ kind: "idle" });
@@ -49,13 +50,14 @@ export default function App() {
 
   useEffect(() => {
     api.listVolumes().then(setVolumes).catch(() => {});
+    api.cachedScans().then(setCached).catch(() => {});
     api.homeFolder().then(setHome).catch(() => {});
     api.scanSummary().then(s => { if (s) { setSummary(s); setPhase({ kind: "done" }); setShowOverview(false); open(0); } }).catch(() => {});
     api.memoryNow().then(x => x && setMem(x)).catch(() => {});
     const offs = [
       api.onStarted(path => setPhase(ph => (ph.kind === "scanning" ? ph : { kind: "scanning", path, progress: null }))),
       api.onProgress(p => setPhase(ph => (ph.kind === "scanning" ? { ...ph, progress: p } : ph))),
-      api.onDone(s => { setSummary(s); setPhase({ kind: "done" }); setShowOverview(false); open(0); }),
+      api.onDone(s => { setSummary(s); setPhase({ kind: "done" }); setShowOverview(false); open(0); api.cachedScans().then(setCached).catch(() => {}); }),
       api.onMemory(setMem),
       api.onOpenView(target => {
         if (target === "memory") setSection("memory");
@@ -66,17 +68,21 @@ export default function App() {
     return () => { offs.forEach(o => o.then(f => f())); };
   }, [open]);
 
-  async function scan(path: string) {
+  async function scan(path: string, force = false) {
     setError("");
     setSection("storage");
-    setShowOverview(false);
     try {
-      await api.startScan(path);
-      setPhase({ kind: "scanning", path, progress: null });
+      await api.startScan(path, force);
     } catch (e: any) {
       setError(String(e?.message || e));
     }
   }
+
+  const cachedAt = useCallback((mount: string): number | null => {
+    const norm = (p: string) => p.trim().toLowerCase().replace(/\//g, "\\").replace(/\\+$/, "");
+    const hit = cached.find(c => norm(c.path) === norm(mount));
+    return hit ? hit.scannedAt : null;
+  }, [cached]);
 
   const sysOverview = useMemo(() => buildSystemCity(volumes), [volumes]);
   const sysFolderView = useMemo<FolderView>(() => {
@@ -161,12 +167,15 @@ export default function App() {
         <div className="scan-controls">
           {section === "storage" && (
             <>
-              {volumes.map(v => (
-                <button key={v.mount} disabled={scanning} onClick={() => scan(v.mount)} title={`${formatBytes(v.total - v.free)} used of ${formatBytes(v.total)}`}>
-                  Scan {v.mount.replace(/\\$/, "")}
-                </button>
-              ))}
-              {home && <button disabled={scanning} onClick={() => scan(home)} title={`Scan ${home}`}>Home</button>}
+              {volumes.map(v => {
+                const ts = cachedAt(v.mount);
+                return (
+                  <button key={v.mount} disabled={scanning} onClick={() => scan(v.mount)} title={`${formatBytes(v.total - v.free)} used of ${formatBytes(v.total)}${ts ? ` · Cached (${ago(ts) || "recent"}) — opens instantly` : " · Click to scan"}`}>
+                    {ts ? "⚡ " : "Scan "}{v.mount.replace(/\\$/, "")}
+                  </button>
+                );
+              })}
+              {home && <button disabled={scanning} onClick={() => scan(home)} title={`Open or scan ${home}${cachedAt(home) ? " (cached — opens instantly)" : ""}`}>{cachedAt(home) ? "⚡ Home" : "Home"}</button>}
               <input className="path-input" placeholder="…or type a folder path" value={customPath} onChange={e => setCustomPath(e.target.value)} onKeyDown={e => { if (e.key === "Enter" && customPath.trim()) scan(customPath.trim()); }} />
               {scanning ? <button className="danger" onClick={() => api.cancelScan()}>Cancel</button> : <button className="primary" disabled={!customPath.trim()} onClick={() => scan(customPath.trim())}>Scan</button>}
             </>
@@ -210,6 +219,7 @@ export default function App() {
           onReveal={reveal}
           onOpenMemory={() => setSection("memory")}
           onReturnToScan={() => setShowOverview(false)}
+          cachedAt={cachedAt}
           recs={storageRecs}
           onRecAction={handleStorageRec}
         />
@@ -245,9 +255,10 @@ export default function App() {
             <div className="center-bar">
               <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
                 <button className="back-btn" onClick={() => setShowOverview(true)} title="Return to the whole-computer view (This PC · All Drives)">← This PC</button>
+                <button className="back-btn" disabled={scanning} onClick={() => scan(summary.root, true)} title={`Force a fresh disk scan of ${summary.root}`}>↻ Refresh</button>
                 <span className="center-label">
                   Disk visualization
-                  <Tip text="Two ways to view the same scanned folder: 3D City turns folders into buildings (taller = bigger, cranes = changed this week). 2D Map shows flat rectangles sized by disk usage (treemap)." />
+                  <Tip text="Two ways to view the same scanned folder: 3D City turns folders into buildings (click to inspect, double-click to enter). 2D Map shows flat rectangles sized by disk usage (treemap)." />
                 </span>
               </div>
               <div className="mode-switch" role="tablist" aria-label="Disk visualization style">
@@ -272,7 +283,10 @@ export default function App() {
             {mem && <MemorySummaryCard mem={mem} onOpenMemory={() => setSection("memory")} />}
 
             <div className="card">
-              <div className="card-title">Scan results</div>
+              <div className="card-title row">
+                <span>Scan results</span>
+                {summary.scannedAt ? <span className="muted" style={{ fontSize: 10, textTransform: "none", letterSpacing: 0 }}>cached {ago(summary.scannedAt) || "just now"}</span> : null}
+              </div>
               <div className="big">{formatBytes(summary.total)}</div>
               <div className="muted">{summary.files.toLocaleString()} files · {summary.folders.toLocaleString()} folders · {summary.seconds.toFixed(1)} s{summary.cancelled ? " · cancelled (partial)" : ""}</div>
               {summary.cloudBytes > 0 && <div className="muted">{formatBytes(summary.cloudBytes)} more is in the cloud only <Tip align="left" text="OneDrive or Google Drive files that show in Explorer but are stored online. They use no space on this disk." /></div>}
@@ -382,7 +396,7 @@ function MemorySummaryCard({ mem, onOpenMemory, wide }: { mem: MemorySample; onO
 }
 
 function SystemOverview({
-  volumes, home, mem, mode, chooseMode, city, folderView, scanning, hasLastScan, onScan, onOpenDrive, onReveal, onOpenMemory, onReturnToScan, recs, onRecAction,
+  volumes, home, mem, mode, chooseMode, city, folderView, scanning, hasLastScan, onScan, onOpenDrive, onReveal, onOpenMemory, onReturnToScan, cachedAt, recs, onRecAction,
 }: {
   volumes: Volume[];
   home: string | null;
@@ -393,11 +407,12 @@ function SystemOverview({
   folderView: FolderView;
   scanning: boolean;
   hasLastScan: boolean;
-  onScan: (p: string) => void;
+  onScan: (p: string, force?: boolean) => void;
   onOpenDrive: (id: number) => void;
   onReveal: (path: string) => void;
   onOpenMemory: () => void;
   onReturnToScan: () => void;
+  cachedAt: (mount: string) => number | null;
   recs: Recommendation[];
   onRecAction: (a: RecAction) => void;
 }) {
@@ -417,14 +432,15 @@ function SystemOverview({
           {volumes.map(v => {
             const used = Math.max(0, v.total - v.free);
             const low = v.free / (v.total || 1) < 0.05;
+            const ts = cachedAt(v.mount);
             return (
-              <li key={v.mount} onClick={() => !scanning && onScan(v.mount)} onContextMenu={e => { e.preventDefault(); onReveal(v.mount); }} title={`Click to scan ${v.mount} · Right-click to open in Explorer`}>
+              <li key={v.mount} onClick={() => !scanning && onScan(v.mount)} onContextMenu={e => { e.preventDefault(); onReveal(v.mount); }} title={ts ? `Cached snapshot (${ago(ts) || "recent"}) — click to open instantly` : `Click to scan ${v.mount} · Right-click to open in Explorer`}>
                 <div className="row">
-                  <span className="name">💾 {v.mount.replace(/\\$/, "")}{v.name ? ` · ${v.name}` : ""}</span>
+                  <span className="name">💾 {v.mount.replace(/\\$/, "")}{v.name ? ` · ${v.name}` : ""}{ts ? " ⚡" : ""}</span>
                   <span className="size">{formatBytes(used)}</span>
                 </div>
                 <div className="bar"><div style={{ width: percent(used, v.total || 1).replace("<0.1%", "0%"), background: low ? "#EF4444" : undefined }} /></div>
-                <div className="muted small">{formatBytes(v.free)} free of {formatBytes(v.total)} ({percent(used, v.total || 1)} used)</div>
+                <div className="muted small">{formatBytes(v.free)} free of {formatBytes(v.total)} ({percent(used, v.total || 1)} used){ts ? ` · cached ${ago(ts) || "now"}` : ""}</div>
               </li>
             );
           })}
@@ -480,12 +496,15 @@ function SystemOverview({
           <div className="card-title">Drill into a drive</div>
           <div className="muted small" style={{ marginBottom: 8 }}>Click a drive in the 3D City / 2D Map or below to inspect every folder, biggest files, and age breakdown.</div>
           <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-            {volumes.map(v => (
-              <button key={v.mount} disabled={scanning} onClick={() => onScan(v.mount)}>
-                ▶ Scan {v.mount.replace(/\\$/, "")} {v.name ? `(${v.name})` : ""}
-              </button>
-            ))}
-            {home && <button disabled={scanning} onClick={() => onScan(home)}>▶ Scan my home folder</button>}
+            {volumes.map(v => {
+              const ts = cachedAt(v.mount);
+              return (
+                <button key={v.mount} disabled={scanning} onClick={() => onScan(v.mount)}>
+                  {ts ? "⚡ Open" : "▶ Scan"} {v.mount.replace(/\\$/, "")} {v.name ? `(${v.name})` : ""}
+                </button>
+              );
+            })}
+            {home && <button disabled={scanning} onClick={() => onScan(home)}>{cachedAt(home) ? "⚡ Open" : "▶ Scan"} my home folder</button>}
           </div>
         </div>
       </aside>

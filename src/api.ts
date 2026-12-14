@@ -12,8 +12,9 @@ export interface TopFile extends FileEntry { folderId: number; path: string }
 export interface AgeBuckets { month: number; halfYear: number; year: number; older: number }
 export interface Summary {
   root: string; total: number; files: number; folders: number; cloudBytes: number; unreadable: number;
-  seconds: number; cancelled: boolean; heavy: FolderItem[]; topFiles: TopFile[]; byExt: [string, number][]; byAge: AgeBuckets;
+  seconds: number; cancelled: boolean; scannedAt?: number; heavy: FolderItem[]; topFiles: TopFile[]; byExt: [string, number][]; byAge: AgeBuckets;
 }
+export interface CachedScanInfo { path: string; scannedAt: number }
 export interface CityBuilding { id: number | null; name: string; size: number; kind: string; newest: number }
 export interface CityView { folder: FolderItem; trail: FolderItem[]; districts: { folder: FolderItem; buildings: CityBuilding[] }[]; loose: CityBuilding[] }
 export interface ScanProgress { files: number; folders: number; bytes: number; current: string }
@@ -23,7 +24,8 @@ export type DockEdge = "left" | "right" | "top" | "bottom";
 export const api = {
   listVolumes: () => invoke<Volume[]>("list_volumes"),
   homeFolder: () => invoke<string | null>("home_folder"),
-  startScan: (path: string) => invoke<void>("start_scan", { path }),
+  cachedScans: () => invoke<CachedScanInfo[]>("cached_scans"),
+  startScan: (path: string, force?: boolean) => invoke<void>("start_scan", force ? { path, force: true } : { path }),
   cancelScan: () => invoke<boolean>("cancel_scan"),
   scanSummary: () => invoke<Summary | null>("scan_summary"),
   folder: (id: number) => invoke<FolderView>("folder", { id }),

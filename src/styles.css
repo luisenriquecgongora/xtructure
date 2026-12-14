@@ -167,6 +167,16 @@ input:focus, button:focus-visible { outline: 2px solid var(--accent); outline-of
 .city-tip { position: absolute; pointer-events: none; background: rgba(15, 23, 42, .94); color: #E2E8F0; border: 2px solid rgba(250, 204, 21, .5); border-radius: 8px; padding: 6px 9px; font-size: 12px; min-width: 160px; max-width: 240px; }
 .city-tip .muted { color: #94A3B8; }
 .tip-build { color: #FACC15; }
+.city-inspect {
+  position: absolute; bottom: 28px; left: 12px; right: 12px; z-index: 5;
+  display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap;
+  background: rgba(15, 23, 42, .92); border: 2px solid var(--accent); border-radius: 10px;
+  padding: 7px 12px; backdrop-filter: blur(4px); box-shadow: 0 6px 18px rgba(0,0,0,.5);
+}
+.city-inspect .ci-meta { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.city-inspect .ci-meta b { font-family: var(--display); font-size: 14px; color: var(--accent); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.city-inspect .ci-btns { display: flex; gap: 6px; align-items: center; }
+.city-inspect .ci-btns button { padding: 4px 10px; font-size: 12px; }
 
 /* Mini bar: a thin, tall column on the right edge of the screen */
 html:has(.mini-bar), html:has(.mini-bar) body, html:has(.mini-bar) #root { height: 100%; margin: 0; overflow: hidden; background: #0B1220; }

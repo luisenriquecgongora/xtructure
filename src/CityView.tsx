@@ -1,11 +1,10 @@
 // City view: the open folder drawn as an isometric city on a canvas (layout in
-// city.ts). Drag to move, wheel to zoom, click a building to go in, Backspace or
-// the Up button to go back out. Folders are districts; buildings have floors,
-// scaffolding when changed this week, and a weathered look when a year old.
+// city.ts). Drag to move, wheel to zoom, single-click to inspect a building or
+// district, double-click a folder to enter inside, Backspace or Up to go back.
 import { useEffect, useMemo, useRef, useState } from "react";
 import { FAMILY_COLORS, familyOf, formatBytes, percent } from "./format";
 import { Tip } from "./Tip";
-import { Block, CityData, FLOOR, groundBounds, hitTest, iso, layoutCity, lotAt, shade, weather } from "./city";
+import { Block, CityData, FLOOR, groundBounds, hitTest, iso, layoutCity, Lot, lotAt, shade, weather } from "./city";
 
 const DISTRICT_COLORS = ["#3B82F6", "#8B5CF6", "#10B981", "#F59E0B", "#EF4444", "#06B6D4", "#EC4899", "#84CC16", "#F97316", "#6366F1"];
 
@@ -22,8 +21,11 @@ export function CityView({ data, onOpen, onUp, onReveal }: { data: CityData; onO
   const [size, setSize] = useState({ w: 0, h: 0 });
   const [cam, setCam] = useState<Camera>({ x: 0, y: 0, zoom: 1 });
   const [hover, setHover] = useState<{ block: Block | null; lot: string | null; x: number; y: number } | null>(null);
+  const [selected, setSelected] = useState<{ block: Block | null; lot: Lot | null } | null>(null);
   const drag = useRef<{ x: number; y: number; cx: number; cy: number; moved: boolean } | null>(null);
   const layout = useMemo(() => layoutCity(data, Date.now() / 1000), [data]);
+
+  useEffect(() => { setSelected(null); }, [data]);
 
   useEffect(() => {
     const el = host.current;
@@ -79,8 +81,9 @@ export function CityView({ data, onOpen, onUp, onReveal }: { data: CityData; onO
     // Ground and streets.
     poly([iso(0, 0), iso(1000, 0), iso(1000, 1000), iso(0, 1000)], "#334155");
     for (const l of layout.lots) {
-      const hot = hover?.lot === l.name && !hover?.block;
-      poly([iso(l.x, l.y), iso(l.x + l.w, l.y), iso(l.x + l.w, l.y + l.h), iso(l.x, l.y + l.h)], hot ? "#64748B" : "#475569", "#1E293B");
+      const hot = (hover?.lot === l.name && !hover?.block) || (selected?.lot?.name === l.name && !selected?.block);
+      const selLot = selected?.lot?.name === l.name && !selected?.block;
+      poly([iso(l.x, l.y), iso(l.x + l.w, l.y), iso(l.x + l.w, l.y + l.h), iso(l.x, l.y + l.h)], hot ? "#64748B" : "#475569", selLot ? "#FACC15" : "#1E293B");
     }
     // Buildings, back to front.
     for (const b of layout.blocks) {
@@ -90,9 +93,10 @@ export function CityView({ data, onOpen, onUp, onReveal }: { data: CityData; onO
       const left = [iso(b.x, b.y + b.h, z), iso(b.x + b.w, b.y + b.h, z), iso(b.x + b.w, b.y + b.h, 0), iso(b.x, b.y + b.h, 0)];
       const right = [iso(b.x + b.w, b.y, z), iso(b.x + b.w, b.y + b.h, z), iso(b.x + b.w, b.y + b.h, 0), iso(b.x + b.w, b.y, 0)];
       const isHover = hover?.block === b;
-      poly(left, shade(col, isHover ? 1.0 : 0.78));
-      poly(right, shade(col, isHover ? 0.85 : 0.6));
-      poly(top, shade(col, isHover ? 1.35 : 1.15), "rgba(0,0,0,.25)");
+      const isSel = selected?.block === b;
+      poly(left, shade(col, isHover || isSel ? 1.05 : 0.78), isSel ? "#FACC15" : undefined);
+      poly(right, shade(col, isHover || isSel ? 0.88 : 0.6), isSel ? "#FACC15" : undefined);
+      poly(top, shade(col, isHover || isSel ? 1.35 : 1.15), isSel ? "#FACC15" : "rgba(0,0,0,.25)");
       // Floors: a line every FLOOR units on both visible faces (skipped when too dense to see).
       if (b.floors > 1 && FLOOR * cam.zoom > 2.5) {
         ctx.strokeStyle = "rgba(0,0,0,.22)";
@@ -146,14 +150,14 @@ export function CityView({ data, onOpen, onUp, onReveal }: { data: CityData; onO
       ctx.fillText(l.name.length > 24 ? `${l.name.slice(0, 23)}…` : l.name, p.x, p.y + 14 / cam.zoom);
     }
     ctx.restore();
-  }, [layout, cam, size, hover]);
+  }, [layout, cam, size, hover, selected]);
 
   function onMove(e: React.MouseEvent) {
     const r = canvas.current!.getBoundingClientRect();
     const sx = e.clientX - r.left, sy = e.clientY - r.top;
     const d = drag.current;
     if (d) {
-      if (Math.abs(e.clientX - d.x) + Math.abs(e.clientY - d.y) > 3) d.moved = true;
+      if (Math.abs(e.clientX - d.x) + Math.abs(e.clientY - d.y) > 6) d.moved = true;
       setCam(c => ({ ...c, x: d.cx + (e.clientX - d.x), y: d.cy + (e.clientY - d.y) }));
       return;
     }
@@ -163,14 +167,36 @@ export function CityView({ data, onOpen, onUp, onReveal }: { data: CityData; onO
     setHover({ block, lot: block ? layout.lots.find(l => l.index === block.district)?.name ?? null : lot?.name ?? null, x: sx, y: sy });
   }
 
-  function onClick(e: React.MouseEvent) {
-    if (drag.current?.moved) return;
+  function pickAt(e: React.MouseEvent): { block: Block | null; lot: Lot | null } {
     const r = canvas.current!.getBoundingClientRect();
     const w = toWorld(e.clientX - r.left, e.clientY - r.top);
-    const b = hitTest(layout.blocks, w);
-    if (b?.openId != null) return onOpen(b.openId);
-    const l = lotAt(layout.lots, w);
-    if (l?.folderId != null) onOpen(l.folderId);
+    const block = hitTest(layout.blocks, w);
+    const lot = block ? layout.lots.find(l => l.index === block.district) ?? null : lotAt(layout.lots, w);
+    return { block, lot };
+  }
+
+  function revealTarget(block: Block | null, lot: Lot | null): string | null {
+    const dist = lot ? data.districts.find(d => d.folder.name === lot.name) : null;
+    if (block && block.kind === "file") {
+      const base = (dist ? dist.folder.path : data.folder.path).replace(/[\\/]+$/, "");
+      return `${base}\\${block.name}`;
+    }
+    return dist?.folder.path ?? (block ? data.folder.path : null);
+  }
+
+  function onClick(e: React.MouseEvent) {
+    if (drag.current?.moved) return;
+    const picked = pickAt(e);
+    if (!picked.block && !picked.lot) { setSelected(null); return; }
+    setSelected(picked);
+  }
+
+  function onDoubleClick(e: React.MouseEvent) {
+    const { block, lot } = pickAt(e);
+    if (block?.openId != null) return onOpen(block.openId);
+    if (lot?.folderId != null) return onOpen(lot.folderId);
+    const path = revealTarget(block, lot);
+    if (path) onReveal(path);
   }
 
   function onWheel(e: React.WheelEvent) {
@@ -197,6 +223,7 @@ export function CityView({ data, onOpen, onUp, onReveal }: { data: CityData; onO
         onMouseLeave={() => { drag.current = null; setHover(null); }}
         onMouseMove={onMove}
         onClick={onClick}
+        onDoubleClick={onDoubleClick}
         onWheel={onWheel}
         onContextMenu={e => { e.preventDefault(); if (hover?.lot) { const lot = data.districts.find(d => d.folder.name === hover.lot); if (lot) onReveal(lot.folder.path); } }}
       />
@@ -206,7 +233,32 @@ export function CityView({ data, onOpen, onUp, onReveal }: { data: CityData; onO
         <div className="hud-stats">{formatBytes(data.folder.size)} · {layout.lots.length} folders · {building} buildings{sites ? ` · 🏗 ${sites} changed this week` : ""} <Tip text="Each block of land is a folder in here. Each building on it is something inside that folder: a subfolder or a big file. Bigger = taller. A crane 🏗 means it changed in the last 7 days; a faded colour means it has not changed for over a year." /></div>
         {onUp && <button className="hud-up" onClick={onUp} title="Go back to the folder that contains this one (Backspace)">▲ Up a level</button>}
       </div>
-      <div className="city-help">Drag to move · scroll to zoom · click a building to open it · Backspace = up a level · 🏗 = changed this week · faded = not changed for a year</div>
+      {selected && (selected.block || selected.lot) && (() => {
+        const sb = selected.block;
+        const sl = selected.lot;
+        const openId = sb?.openId ?? sl?.folderId ?? null;
+        const revPath = revealTarget(sb, sl);
+        const title = sb ? sb.name : sl!.name;
+        const bytes = sb ? sb.size : sl!.size;
+        return (
+          <div className="city-inspect">
+            <div className="ci-meta">
+              <b>{title}</b>
+              <span className="muted">
+                {formatBytes(bytes)} · {percent(bytes, total)}
+                {sb && sl ? ` · in ${sl.name}` : ""}
+                {sb?.construction ? " · 🏗 changed this week" : sb?.weathered ? " · >1 yr old" : ""}
+              </span>
+            </div>
+            <div className="ci-btns">
+              {openId != null && <button className="primary" onClick={() => onOpen(openId)}>📂 Open folder ›</button>}
+              {revPath && <button onClick={() => onReveal(revPath)}>↗ Explorer</button>}
+              <button className="ghost" onClick={() => setSelected(null)} title="Dismiss">✕</button>
+            </div>
+          </div>
+        );
+      })()}
+      <div className="city-help">Drag to pan · scroll to zoom · click to inspect · double-click a folder to enter · Backspace = up a level</div>
       {hover && (hb || hover.lot) && (
         <div className="city-tip" style={{ left: Math.min(hover.x + 14, size.w - 240), top: Math.max(8, hover.y - 10) }}>
           {hb ? (
@@ -216,10 +268,10 @@ export function CityView({ data, onOpen, onUp, onReveal }: { data: CityData; onO
               <div className="muted">{hb.floors} floor{hb.floors === 1 ? "" : "s"} · in {hover.lot}</div>
               {hb.construction && <div className="tip-build">🏗 Changed in the last 7 days</div>}
               {hb.weathered && <div className="muted">Not changed for over a year</div>}
-              {hb.openId != null && <div className="muted">Click to open</div>}
+              {hb.openId != null && <div className="muted">Click to inspect · double-click to enter</div>}
             </>
           ) : (
-            <><b>{hover.lot}</b><div className="muted">Click to open · right-click to show in Explorer</div></>
+            <><b>{hover.lot}</b><div className="muted">Click to inspect · double-click to enter · right-click for Explorer</div></>
           )}
         </div>
       )}
