@@ -288,8 +288,8 @@ pub const MINI_MIN_WIDTH: f64 = 28.0;
 pub const MINI_MAX_WIDTH: f64 = 240.0;
 pub const MINI_WIDE_WIDTH: f64 = 148.0;
 const MINI_MIN_HEIGHT: f64 = 240.0;
-/// Bumped when moving off WS_THICKFRAME so old 136 px clamped mini.json files reset to 34 px.
-pub const MINI_PLACE_VERSION: u8 = 2;
+/// Bumped so old 117-136 px OS-clamped mini.json files reset to the 34 px default.
+pub const MINI_PLACE_VERSION: u8 = 3;
 
 /// Size and place of the mini bar the first time: a thin, tall column on the right
 /// edge of the screen, MINI_BAR_WIDTH wide and 72 % of the screen height, centred
@@ -365,25 +365,68 @@ fn screen_logical_size(app: &tauri::AppHandle) -> (f64, f64) {
         .unwrap_or((1920.0, 1080.0))
 }
 
+/// On Windows, tao creates even `decorations(false).resizable(false)` windows with
+/// `WS_CAPTION | WS_SYSMENU | ...` (`0x00CF0000`) and reapplies it on `show()`.
+/// Windows enforces `SM_CXMIN` (~132-136 px) on any window with `WS_CAPTION`,
+/// clamping a 34 px mini bar to ~132 px wide. Stripping `WS_OVERLAPPEDWINDOW` to
+/// `WS_POPUP` after `show()` and setting the exact physical rect lets Windows
+/// render it genuinely 28-34 px thin.
+#[cfg(windows)]
+fn apply_thin_popup_rect(win: &tauri::WebviewWindow, x: f64, y: f64, w: f64, h: f64) {
+    const GWL_STYLE: i32 = -16;
+    const WS_OVERLAPPEDWINDOW: isize = 0x00CF_0000;
+    const WS_POPUP: isize = 0x8000_0000u32 as i32 as isize;
+    const SWP_NOZORDER: u32 = 0x0004;
+    const SWP_NOACTIVATE: u32 = 0x0010;
+    const SWP_FRAMECHANGED: u32 = 0x0020;
+
+    #[link(name = "user32")]
+    extern "system" {
+        fn GetWindowLongPtrW(hwnd: isize, index: i32) -> isize;
+        fn SetWindowLongPtrW(hwnd: isize, index: i32, new_long: isize) -> isize;
+        fn SetWindowPos(hwnd: isize, after: isize, x: i32, y: i32, cx: i32, cy: i32, flags: u32) -> i32;
+    }
+
+    let (Ok(hwnd), Ok(scale)) = (win.hwnd(), win.scale_factor()) else { return };
+    let raw = hwnd.0 as isize;
+    let (px, py) = ((x * scale).round() as i32, (y * scale).round() as i32);
+    let (pw, ph) = ((w * scale).round() as i32, (h * scale).round() as i32);
+    // SAFETY: `raw` is a live HWND owned by `win`; we replace WS_OVERLAPPEDWINDOW
+    // with WS_POPUP and apply the exact physical position/size with SWP_FRAMECHANGED.
+    unsafe {
+        let style = GetWindowLongPtrW(raw, GWL_STYLE);
+        let next = (style & !WS_OVERLAPPEDWINDOW) | WS_POPUP;
+        SetWindowLongPtrW(raw, GWL_STYLE, next);
+        SetWindowPos(raw, 0, px, py, pw, ph, SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+    }
+}
+
+#[cfg(not(windows))]
+fn apply_thin_popup_rect(win: &tauri::WebviewWindow, x: f64, y: f64, w: f64, h: f64) {
+    let _ = win.set_size(tauri::LogicalSize::new(w, h));
+    let _ = win.set_position(tauri::LogicalPosition::new(x, y));
+}
+
 /// Shows the mini bar (always on top, no frame) and hides the main window. It opens
 /// where the user left it, or on the right edge the first time.
 /// Async on purpose: building a window inside a synchronous command deadlocks on
 /// Windows (the window appears but its page never loads and the command never returns).
 #[tauri::command]
 async fn open_mini(app: tauri::AppHandle) -> Result<(), ApiError> {
+    let (sw, sh) = screen_logical_size(&app);
+    let saved = mini_file(&app)
+        .and_then(|f| std::fs::read_to_string(f).ok())
+        .and_then(|t| serde_json::from_str::<MiniPlace>(&t).ok());
+    let place = restore_place(saved, sw, sh);
     let mini = match app.get_webview_window("mini") {
         Some(w) => w,
         None => {
-            let (sw, sh) = screen_logical_size(&app);
-            let saved = mini_file(&app)
-                .and_then(|f| std::fs::read_to_string(f).ok())
-                .and_then(|t| serde_json::from_str::<MiniPlace>(&t).ok());
-            let place = restore_place(saved, sw, sh);
             let win = tauri::WebviewWindowBuilder::new(&app, "mini", tauri::WebviewUrl::App("index.html".into()))
                 .title("XTRUCTURE mini")
                 .inner_size(place.w, place.h)
                 .position(place.x, place.y)
                 .decorations(false)
+                .shadow(false)
                 .resizable(false)
                 .skip_taskbar(true)
                 .always_on_top(true)
@@ -396,12 +439,13 @@ async fn open_mini(app: tauri::AppHandle) -> Result<(), ApiError> {
                     save_mini_place(&app2, &win2);
                 }
             });
-            save_mini_place(&app, &win);
             win
         }
     };
     mini.show().map_err(|e| ApiError::from(e.to_string()))?;
     let _ = mini.set_focus();
+    apply_thin_popup_rect(&mini, place.x, place.y, place.w, place.h);
+    save_mini_place(&app, &mini);
     if let Some(main) = app.get_webview_window("main") {
         let _ = main.hide();
     }
@@ -409,7 +453,7 @@ async fn open_mini(app: tauri::AppHandle) -> Result<(), ApiError> {
 }
 
 /// Programmatically resizes the borderless mini bar width (28..=240 px) without
-/// Win32 WS_THICKFRAME, which otherwise clamps windows to SM_CXMINTRACK (136 px).
+/// Win32 WS_OVERLAPPEDWINDOW, which otherwise clamps windows to SM_CXMIN (~132 px).
 #[tauri::command]
 fn set_mini_width(app: tauri::AppHandle, width: f64, anchor_right: bool) -> Result<f64, ApiError> {
     let win = app.get_webview_window("mini").ok_or("mini window is not open")?;
@@ -418,10 +462,7 @@ fn set_mini_width(app: tauri::AppHandle, width: f64, anchor_right: bool) -> Resu
     let pos = win.outer_position().map_err(|e| ApiError::from(e.to_string()))?.to_logical::<f64>(scale);
     let size = win.inner_size().map_err(|e| ApiError::from(e.to_string()))?.to_logical::<f64>(scale);
     let (new_x, new_w) = resized_mini_span(pos.x, size.width, width, anchor_right, sw);
-    win.set_size(tauri::LogicalSize::new(new_w, size.height)).map_err(|e| ApiError::from(e.to_string()))?;
-    if (new_x - pos.x).abs() > 0.5 {
-        win.set_position(tauri::LogicalPosition::new(new_x, pos.y)).map_err(|e| ApiError::from(e.to_string()))?;
-    }
+    apply_thin_popup_rect(&win, new_x, pos.y, new_w, size.height);
     save_mini_place(&app, &win);
     Ok(new_w)
 }
