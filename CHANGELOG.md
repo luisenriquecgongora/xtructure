@@ -1,5 +1,35 @@
 # Changelog
 
+## [0.4.0](https://github.com/luisenriquecgongora/xtructure/compare/v0.3.0...v0.4.0) (2026-12-14)
+
+
+### Features
+
+* **scan:** add growth diff, instant search, and VHDX advisories ([e3b6b8f](https://github.com/luisenriquecgongora/xtructure/commit/e3b6b8fdc2595aabe9b0ea007d6ddbd6f8248639))
+* **scan:** persist per-drive scan cache on disk and RAM ([2b1f901](https://github.com/luisenriquecgongora/xtructure/commit/2b1f9011245054fcc987213f4bced9be237f8185))
+* **scan:** stream live progressive 3D City snapshots ([528c753](https://github.com/luisenriquecgongora/xtructure/commit/528c753996619a975b4758ebfaeb146266f35d1d))
+* **tauri:** add 20 px bar, dock menu, and AppBar mode ([410cdca](https://github.com/luisenriquecgongora/xtructure/commit/410cdca5cd266442af38005c8a4c157480945921))
+* **ui:** 20 px docked mini bar, instant cache/peek, progressive 3D City, and 10-piston Steam Engine ([3fbdc1d](https://github.com/luisenriquecgongora/xtructure/commit/3fbdc1ddb9569f093b5b58630eab157189063e2c))
+* **ui:** add 10-piston Steam Engine memory view ([0660be8](https://github.com/luisenriquecgongora/xtructure/commit/0660be8d64f282313009074d44b51a8c5178d56b))
+* **ui:** add breakdown tooltips and edge resize ([e5e40fc](https://github.com/luisenriquecgongora/xtructure/commit/e5e40fca28d7f8e7f59657a6d68f5cd9cb4aec80))
+* **ui:** add Ctrl+K scan search, What Changed, and guided cleanup ([f6840c0](https://github.com/luisenriquecgongora/xtructure/commit/f6840c02e5a2d6dc6ae6aa5f663951e1a178e73a))
+* **ui:** add live Phase-Transition Boiler Tanks for Memory ([b399679](https://github.com/luisenriquecgongora/xtructure/commit/b3996797a14bc317d4a89d1df7d3fc63c6bef443))
+* **ui:** add Memory and Storage recommendation engine ([210c394](https://github.com/luisenriquecgongora/xtructure/commit/210c394df271a6c0d5ad188b89e9d81d91ec5751))
+* **ui:** clarify Storage/Memory tabs and 3D City vs 2D Map ([f11c8c7](https://github.com/luisenriquecgongora/xtructure/commit/f11c8c766cea77eecda9c90acf17256ccbeb51b5))
+* **ui:** default Storage to This PC map with back button ([1931d17](https://github.com/luisenriquecgongora/xtructure/commit/1931d17dd0c3a2edf2c29cd153d8c245d3ed2bbd))
+* **ui:** open cached drives instantly and double-click City folders ([5d1c17c](https://github.com/luisenriquecgongora/xtructure/commit/5d1c17cad290d090b93cf35a12202663ea9af726))
+* **ui:** open uncached drives via instant on-demand browse ([9918468](https://github.com/luisenriquecgongora/xtructure/commit/99184686a14a0403ad790b5550ba213185c8d3c5))
+* **ui:** show live RAM and GPU stats in full view ([7940f1d](https://github.com/luisenriquecgongora/xtructure/commit/7940f1d505ba32235135c87931c258838dbfefb3))
+* **ui:** show Recommendations rail in Storage and Memory ([380bc18](https://github.com/luisenriquecgongora/xtructure/commit/380bc181654f3a520ced9a6522fa75f53859b984))
+
+
+### Bug Fixes
+
+* **tauri:** keep mini bar 34 px without thick frame ([59ba39a](https://github.com/luisenriquecgongora/xtructure/commit/59ba39af29a9806cf6f6ac4d5807c6d6e6cdc273))
+* **tauri:** strip WS_OVERLAPPEDWINDOW to WS_POPUP on Windows ([7353c3f](https://github.com/luisenriquecgongora/xtructure/commit/7353c3f07e8c92a8129a3c3fdb7cad1419b0e388))
+* **tauri:** support macOS paths, volumes, and on-demand peek ([be05ee1](https://github.com/luisenriquecgongora/xtructure/commit/be05ee18a1d1c487a4c5e23ae875de8133ef8dbc))
+* **ui:** fit mini and main windows inside work area ([95ed80c](https://github.com/luisenriquecgongora/xtructure/commit/95ed80c6328bb759ac25447d673d9aca103ee881))
+
 ## [0.3.0](https://github.com/luisenriquecgongora/xtructure/compare/v0.2.0...v0.3.0) (2026-12-11)
 
 
