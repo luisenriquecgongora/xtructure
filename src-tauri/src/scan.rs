@@ -128,7 +128,13 @@ pub fn cache_file(data_dir: &Path, path: &str) -> PathBuf {
     data_dir.join("scans").join(format!("{prefix}-{hash:016x}.json"))
 }
 
-/// Atomically writes a finished scan snapshot to disk so reopening that drive is instant.
+/// Previous-snapshot path for computing "What grew since last scan" diffs.
+pub fn prev_cache_file(data_dir: &Path, path: &str) -> PathBuf {
+    cache_file(data_dir, path).with_extension("prev.json")
+}
+
+/// Atomically writes a finished scan snapshot to disk, keeping the prior snapshot
+/// as `.prev.json` so the UI can show what grew or shrank since the last scan.
 pub fn save_cache(data_dir: &Path, scan: &Scan) {
     if scan.cancelled || scan.nodes.is_empty() {
         return;
@@ -136,6 +142,10 @@ pub fn save_cache(data_dir: &Path, scan: &Scan) {
     let path = cache_file(data_dir, &scan.root_path.to_string_lossy());
     if let Some(dir) = path.parent() {
         let _ = std::fs::create_dir_all(dir);
+    }
+    if path.exists() {
+        let prev = prev_cache_file(data_dir, &scan.root_path.to_string_lossy());
+        let _ = std::fs::copy(&path, &prev);
     }
     let tmp = path.with_extension("json.tmp");
     if let Ok(f) = std::fs::File::create(&tmp) {
@@ -154,6 +164,13 @@ pub fn load_cache(data_dir: &Path, root_path: &str) -> Option<Scan> {
     (!scan.nodes.is_empty()).then_some(scan)
 }
 
+/// Loads the previous cached scan snapshot for diffing against the current scan.
+pub fn load_prev_cache(data_dir: &Path, root_path: &str) -> Option<Scan> {
+    let f = std::fs::File::open(prev_cache_file(data_dir, root_path)).ok()?;
+    let scan: Scan = serde_json::from_reader(BufReader::new(f)).ok()?;
+    (!scan.nodes.is_empty()).then_some(scan)
+}
+
 /// Lists all cached scan roots and their timestamps from `<data_dir>/scans/`.
 pub fn list_cached(data_dir: &Path) -> Vec<(String, i64)> {
     #[derive(Deserialize)]
@@ -166,7 +183,8 @@ pub fn list_cached(data_dir: &Path) -> Vec<(String, i64)> {
     let mut out = Vec::new();
     for entry in rd.flatten() {
         let p = entry.path();
-        if p.extension().and_then(|e| e.to_str()) != Some("json") {
+        let name = p.file_name().and_then(|n| n.to_str()).unwrap_or("");
+        if !name.ends_with(".json") || name.ends_with(".prev.json") {
             continue;
         }
         if let Ok(f) = std::fs::File::open(&p) {

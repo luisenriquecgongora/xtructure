@@ -10,6 +10,7 @@
 //! The top 10 are the biggest heavy folders that do not contain one another, so each
 //! names a different place to act.
 
+use std::collections::HashMap;
 use serde::Serialize;
 
 use crate::scan::{DirNode, FileEntry, Scan};
@@ -245,6 +246,144 @@ pub fn summary(scan: &Scan) -> Summary {
     }
 }
 
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct SearchHit {
+    pub kind: &'static str,
+    pub folder_id: u32,
+    pub name: String,
+    pub path: String,
+    pub size: u64,
+}
+
+/// Instant case-insensitive multi-token search across all folders and big files (>= 1 MB)
+/// in the scanned tree, returning the biggest `limit` matches.
+pub fn search_scan(scan: &Scan, query: &str, limit: usize) -> Vec<SearchHit> {
+    let tokens: Vec<String> = query.split_whitespace().map(|t| t.to_ascii_lowercase()).collect();
+    if tokens.is_empty() {
+        return vec![];
+    }
+    let matches = |haystack: &str| {
+        let low = haystack.to_ascii_lowercase();
+        tokens.iter().all(|t| low.contains(t))
+    };
+    let mut hits = Vec::new();
+    for (i, n) in scan.nodes.iter().enumerate() {
+        let id = i as u32;
+        if i > 0 && n.total > 0 && matches(&n.name) {
+            hits.push(SearchHit {
+                kind: "folder",
+                folder_id: id,
+                name: n.name.clone(),
+                path: scan.path_of(id).to_string_lossy().into_owned(),
+                size: n.total,
+            });
+        }
+        for f in &n.big_files {
+            if matches(&f.name) {
+                let mut p = scan.path_of(id);
+                p.push(&f.name);
+                hits.push(SearchHit {
+                    kind: "file",
+                    folder_id: id,
+                    name: f.name.clone(),
+                    path: p.to_string_lossy().into_owned(),
+                    size: f.size,
+                });
+            }
+        }
+    }
+    hits.sort_by(|a, b| b.size.cmp(&a.size));
+    hits.truncate(limit);
+    hits
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct GrowthEntry {
+    pub id: u32,
+    pub name: String,
+    pub path: String,
+    pub delta: i64,
+    pub current: u64,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct GrowthDiff {
+    pub prev_scanned_at: i64,
+    pub cur_scanned_at: i64,
+    pub delta_total: i64,
+    pub grew: Vec<GrowthEntry>,
+    pub shrank: Vec<GrowthEntry>,
+}
+
+/// Compares a current scan against a prior snapshot of the same root and surfaces
+/// the most specific folders that grew or shrank (never listing both parent and child).
+pub fn growth_diff(prev: &Scan, cur: &Scan, min_delta: u64, limit: usize) -> GrowthDiff {
+    let mut prev_sizes: HashMap<String, u64> = HashMap::with_capacity(prev.nodes.len());
+    for (i, n) in prev.nodes.iter().enumerate() {
+        prev_sizes.insert(prev.path_of(i as u32).to_string_lossy().to_ascii_lowercase(), n.total);
+    }
+    let prev_total = prev.nodes.first().map(|n| n.total).unwrap_or(0) as i64;
+    let cur_total = cur.nodes.first().map(|n| n.total).unwrap_or(0) as i64;
+
+    let mut deltas: Vec<(u32, i64)> = Vec::new();
+    for (i, n) in cur.nodes.iter().enumerate().skip(1) {
+        let p = cur.path_of(i as u32).to_string_lossy().to_ascii_lowercase();
+        let before = prev_sizes.get(&p).copied().unwrap_or(0) as i64;
+        let d = n.total as i64 - before;
+        if d.unsigned_abs() >= min_delta {
+            deltas.push((i as u32, d));
+        }
+    }
+
+    // Prefer the most specific folder whose own delta isn't just passed up from one child.
+    let pick = |positive: bool| -> Vec<GrowthEntry> {
+        let mut cands: Vec<(u32, i64)> = deltas.iter().copied().filter(|&(_, d)| if positive { d > 0 } else { d < 0 }).collect();
+        // Sort deepest-first on equal magnitude so leaf culprits win over ancestors like C:\Users.
+        cands.sort_by(|a, b| b.1.abs().cmp(&a.1.abs()));
+        let mut chosen: Vec<(u32, i64)> = Vec::new();
+        for (id, d) in cands {
+            // Skip if a child already accounts for >= 70% of this folder's delta.
+            let n = &cur.nodes[id as usize];
+            let child_dom = n.children.iter().any(|&c| {
+                let cp = cur.path_of(c).to_string_lossy().to_ascii_lowercase();
+                let cd = cur.nodes[c as usize].total as i64 - prev_sizes.get(&cp).copied().unwrap_or(0) as i64;
+                (positive && cd > 0 && cd as f64 >= 0.7 * d as f64) || (!positive && cd < 0 && cd.abs() as f64 >= 0.7 * d.abs() as f64)
+            });
+            if child_dom {
+                continue;
+            }
+            if chosen.iter().any(|&(k, _)| is_ancestor(&cur.nodes, k, id) || is_ancestor(&cur.nodes, id, k)) {
+                continue;
+            }
+            chosen.push((id, d));
+            if chosen.len() >= limit {
+                break;
+            }
+        }
+        chosen
+            .into_iter()
+            .map(|(id, delta)| GrowthEntry {
+                id,
+                name: cur.nodes[id as usize].name.clone(),
+                path: cur.path_of(id).to_string_lossy().into_owned(),
+                delta,
+                current: cur.nodes[id as usize].total,
+            })
+            .collect()
+    };
+
+    GrowthDiff {
+        prev_scanned_at: prev.scanned_at,
+        cur_scanned_at: cur.scanned_at,
+        delta_total: cur_total - prev_total,
+        grew: pick(true),
+        shrank: pick(false),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -330,5 +469,37 @@ mod tests {
         assert_eq!(v.trail.iter().map(|f| f.name.as_str()).collect::<Vec<_>>(), vec!["C:", "users", "me"]);
         assert!(v.folder.path.ends_with("music"));
         assert!(folder_view(&scan, 99).is_none());
+    }
+
+    #[test]
+    fn search_scan_matches_folders_and_big_files_case_insensitively() {
+        let mut nodes = sample();
+        nodes[4].big_files.push(FileEntry { name: "Final_Mix.mp4".into(), size: 99, modified: 0 });
+        let scan = Scan { root_path: "C:\\".into(), nodes, ..Default::default() };
+        let hits = search_scan(&scan, "mix mp4", 10);
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].kind, "file");
+        assert_eq!(hits[0].folder_id, 4);
+        let fhits = search_scan(&scan, "MUS", 10);
+        assert_eq!(fhits[0].name, "music");
+        assert!(search_scan(&scan, "   ", 10).is_empty());
+    }
+
+    #[test]
+    fn growth_diff_pinpoints_specific_folders_that_grew_or_shrank() {
+        let prev = Scan { root_path: "C:\\".into(), nodes: sample(), scanned_at: 100, ..Default::default() };
+        let mut cur_nodes = sample();
+        cur_nodes[4].own_bytes += 50; // songs grew by 50
+        cur_nodes[9].own_bytes = 5;   // windows shrank by 25
+        roll_up(&mut cur_nodes);
+        let cur = Scan { root_path: "C:\\".into(), nodes: cur_nodes, scanned_at: 200, ..Default::default() };
+        let diff = growth_diff(&prev, &cur, 10, 5);
+        assert_eq!(diff.delta_total, 25);
+        assert_eq!(diff.grew.len(), 1);
+        assert_eq!(diff.grew[0].name, "songs");
+        assert_eq!(diff.grew[0].delta, 50);
+        assert_eq!(diff.shrank.len(), 1);
+        assert_eq!(diff.shrank[0].name, "windows");
+        assert_eq!(diff.shrank[0].delta, -25);
     }
 }

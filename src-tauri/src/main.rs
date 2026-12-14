@@ -313,6 +313,35 @@ fn city(state: State<'_, AppState>, id: u32) -> Result<insights::CityView, ApiEr
     insights::city_view(s, id, 36, 24).ok_or_else(|| "unknown folder".into())
 }
 
+/// Instant multi-token search across folders and big files in the active scan.
+#[tauri::command]
+fn search_scan(state: State<'_, AppState>, query: String) -> Vec<insights::SearchHit> {
+    let guard = state.scan.lock().unwrap();
+    let Some(s) = guard.as_ref() else { return vec![] };
+    insights::search_scan(s, &query, 40)
+}
+
+/// Compares the active scan against its previous cached snapshot on disk ("What grew?").
+#[tauri::command]
+fn scan_growth(state: State<'_, AppState>) -> Option<insights::GrowthDiff> {
+    let cur = state.scan.lock().unwrap().clone()?;
+    let dir = state.data_dir.lock().unwrap().clone()?;
+    let prev = scan::load_prev_cache(&dir, &cur.root_path.to_string_lossy())?;
+    Some(insights::growth_diff(&prev, &cur, 10 * 1024 * 1024, 6))
+}
+
+/// Guided read-only advisories (WSL2/Docker `.vhdx` compaction and Windows `WinSxS` DISM).
+#[tauri::command]
+async fn find_advisories(state: State<'_, AppState>) -> Result<Vec<cleanup::Advisory>, ApiError> {
+    let scan = state.scan.lock().unwrap().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let home = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map(PathBuf::from);
+        cleanup::find_advisories(home.as_deref(), scan.as_deref())
+    })
+    .await
+    .map_err(|e| ApiError::from(e.to_string()))
+}
+
 /// Finds caches, temp files and project build output that can be removed safely.
 /// Measuring takes a few seconds, so it runs off the main thread.
 #[tauri::command]
@@ -1060,7 +1089,7 @@ fn main() {
                 _ => {}
             }
         })
-        .invoke_handler(tauri::generate_handler![list_volumes, home_folder, cached_scans, start_scan, cancel_scan, scan_summary, folder, city, find_cleanup, clean, memory_now, memory_history, memory_alerts, unload_model, rescan, open_mini, get_mini_dock, dock_mini, show_mini_menu, set_mini_width, set_mini_height, expand_main, reveal])
+        .invoke_handler(tauri::generate_handler![list_volumes, home_folder, cached_scans, start_scan, cancel_scan, scan_summary, scan_growth, search_scan, folder, city, find_cleanup, find_advisories, clean, memory_now, memory_history, memory_alerts, unload_model, rescan, open_mini, get_mini_dock, dock_mini, show_mini_menu, set_mini_width, set_mini_height, expand_main, reveal])
         .build(tauri::generate_context!())
         .expect("error while building XTRUCTURE")
         .run(|app, event| {
