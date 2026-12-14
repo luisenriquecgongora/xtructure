@@ -8,6 +8,8 @@ import {
   asShares, downsample, type Level, LEVEL_COLORS, levelOf, mainGpu, type MemoryAlert, type MemoryPoint, type MemorySample,
   modelSplit, RANGES, type RangeKey, readSpeed, topConsumers,
 } from "./memory";
+import { memoryRecommendations, type RecAction } from "./recommendations";
+import { RecommendationsCard } from "./RecommendationsCard";
 import { Tip } from "./Tip";
 
 function Gauge({ label, used, limit, note, tip, tipAlign }: { label: string; used: number; limit: number; note?: string; tip?: string; tipAlign?: "left" }) {
@@ -86,100 +88,111 @@ export function MemoryView({ onClose }: { onClose: () => void }) {
 
   const gpu = s ? mainGpu(s) : null;
   const reading = s?.disks.map(d => ({ d, speed: readSpeed(d) })).filter(x => x.speed) ?? [];
+  const recs = s ? memoryRecommendations(s) : [];
+
+  function handleRecAction(action: RecAction) {
+    if (action.kind === "unload") unload(action.model);
+  }
+
   return (
-    <main className="memory">
-      <div className="cleanup-head">
-        <div>
-          <h2>Memory</h2>
-          <div className="muted">Live every 2 seconds. History stays on this computer for 7 days. You get a Windows notification at 90 %.</div>
+    <main className="memory-layout">
+      <section className="memory">
+        <div className="cleanup-head">
+          <div>
+            <h2>Memory &amp; GPU</h2>
+            <div className="muted">Live every 2 seconds. History stays on this computer for 7 days. You get a Windows notification at 90 %.</div>
+          </div>
+          <button onClick={onClose}>✕ Close</button>
         </div>
-        <button onClick={onClose}>✕ Close</button>
-      </div>
-      {error && <div className="error-bar">{error}</div>}
-      {!s ? <div className="muted cleanup-loading">Reading memory…</div> : (
-        <div className="memory-grid">
-          <section className="gauges">
-            <Gauge
-              label="RAM"
-              used={s.ramUsed}
-              limit={s.ramTotal}
-              note={(() => { const top = topConsumers(s, "ram", 1)[0]; return top ? `Biggest: ${top.name} (${formatBytes(top.bytes)})` : undefined; })()}
-              tip="Physical system memory used by running programs. Above 85–90%, Windows starts moving data to the disk page file, which feels noticeably slower."
-            />
-            <Gauge
-              label="Memory limit"
-              used={s.commitUsed}
-              limit={s.commitLimit}
-              note="RAM + page file. When full, programs crash."
-              tip="Windows commit charge: all memory promised to apps across physical RAM plus the disk page file. If this reaches 100%, apps fail to allocate memory or crash."
-            />
-            {gpu ? <Gauge
-              label={`VRAM · ${gpu.name.replace(/^NVIDIA GeForce /, "")}`}
-              used={gpu.used}
-              limit={gpu.total}
-              note={[
-                gpu.temp != null ? `${Math.round(gpu.temp)} °C` : null,
-                gpu.load != null ? `${Math.round(gpu.load)}% compute` : null,
-                (() => { const top = topConsumers(s, "gpu", 1)[0]; return top ? `Top: ${top.name} (${formatBytes(top.bytes)})` : null; })(),
-              ].filter(Boolean).join(" · ") || undefined}
-              tip="Dedicated GPU video memory (VRAM), not GPU speed. Used by AI models, 3D apps, browsers and Windows display. When full, local models spill into slower system RAM."
-              tipAlign="left"
-            />
-              : <div className="gauge"><div className="g-label">VRAM <Tip align="left" text="Dedicated GPU video memory. No dedicated GPU was detected on this machine." /></div><div className="muted small">No dedicated GPU found.</div></div>}
-            <div className="gauge">
-              <div className="g-label">Disk reads <Tip align="left" text="Live read speed per drive. Useful for spotting when a large AI model or game is still loading off disk." /></div>
-              {reading.length ? reading.map(({ d, speed }) => <div key={d.mount} className="g-read"><b>{d.mount.replace(/\\$/, "")}</b> {d.name} <span>{speed}</span></div>)
-                : <div className="muted small">Idle. Shows the speed while a model loads from a drive.</div>}
-            </div>
-          </section>
+        {error && <div className="error-bar">{error}</div>}
+        {!s ? <div className="muted cleanup-loading">Reading memory…</div> : (
+          <div className="memory-grid">
+            <section className="gauges">
+              <Gauge
+                label="RAM"
+                used={s.ramUsed}
+                limit={s.ramTotal}
+                note={(() => { const top = topConsumers(s, "ram", 1)[0]; return top ? `Biggest: ${top.name} (${formatBytes(top.bytes)})` : undefined; })()}
+                tip="Physical system memory used by running programs. Above 85–90%, Windows starts moving data to the disk page file, which feels noticeably slower."
+              />
+              <Gauge
+                label="Memory limit"
+                used={s.commitUsed}
+                limit={s.commitLimit}
+                note="RAM + page file. When full, programs crash."
+                tip="Windows commit charge: all memory promised to apps across physical RAM plus the disk page file. If this reaches 100%, apps fail to allocate memory or crash."
+              />
+              {gpu ? <Gauge
+                label={`VRAM · ${gpu.name.replace(/^NVIDIA GeForce /, "")}`}
+                used={gpu.used}
+                limit={gpu.total}
+                note={[
+                  gpu.temp != null ? `${Math.round(gpu.temp)} °C` : null,
+                  gpu.load != null ? `${Math.round(gpu.load)}% compute` : null,
+                  (() => { const top = topConsumers(s, "gpu", 1)[0]; return top ? `Top: ${top.name} (${formatBytes(top.bytes)})` : null; })(),
+                ].filter(Boolean).join(" · ") || undefined}
+                tip="Dedicated GPU video memory (VRAM), not GPU speed. Used by AI models, 3D apps, browsers and Windows display. When full, local models spill into slower system RAM."
+                tipAlign="left"
+              />
+                : <div className="gauge"><div className="g-label">VRAM <Tip align="left" text="Dedicated GPU video memory. No dedicated GPU was detected on this machine." /></div><div className="muted small">No dedicated GPU found.</div></div>}
+              <div className="gauge">
+                <div className="g-label">Disk reads <Tip align="left" text="Live read speed per drive. Useful for spotting when a large AI model or game is still loading off disk." /></div>
+                {reading.length ? reading.map(({ d, speed }) => <div key={d.mount} className="g-read"><b>{d.mount.replace(/\\$/, "")}</b> {d.name} <span>{speed}</span></div>)
+                  : <div className="muted small">Idle. Shows the speed while a model loads from a drive.</div>}
+              </div>
+            </section>
 
-          <section className="panel-card chart-card">
-            <div className="card-head">
-              <h3>History</h3>
-              <div className="mode-switch">{RANGES.map(r => <button key={r.key} className={range === r.key ? "on" : ""} onClick={() => setRange(r.key)}>{r.label}</button>)}</div>
-            </div>
-            <Chart points={history} />
-          </section>
+            <section className="panel-card chart-card">
+              <div className="card-head">
+                <h3>History</h3>
+                <div className="mode-switch">{RANGES.map(r => <button key={r.key} className={range === r.key ? "on" : ""} onClick={() => setRange(r.key)}>{r.label}</button>)}</div>
+              </div>
+              <Chart points={history} />
+            </section>
 
-          <section className="panel-card">
-            <h3>Local models {s.ollama ? <span className="muted small">· Ollama</span> : null} <Tip text="Models currently kept in memory by local Ollama. Green sits in fast GPU VRAM; red spilled into slower system RAM (CPU). Unload frees memory immediately." /></h3>
-            {!s.ollama ? <div className="muted small">Ollama is not running.</div>
-              : s.models.length === 0 ? <div className="muted small">No model loaded. Ollama loads one when you use it and unloads it after a few idle minutes.</div>
-              : s.models.map(m => {
-                const sp = modelSplit(m);
-                return (
-                  <div key={m.name} className={`model${sp.spills ? " spills" : ""}`}>
-                    <div className="m-top"><b>{m.name}</b><span>{formatBytes(m.size)}</span>
-                      <button disabled={busy === m.name} onClick={() => unload(m.name)} title="Unload now: frees its VRAM and RAM. It loads again the next time you use it.">{busy === m.name ? "…" : "Unload"}</button>
+            <section className="panel-card">
+              <h3>Local models {s.ollama ? <span className="muted small">· Ollama</span> : null} <Tip text="Models currently kept in memory by local Ollama. Green sits in fast GPU VRAM; red spilled into slower system RAM (CPU). Unload frees memory immediately." /></h3>
+              {!s.ollama ? <div className="muted small">Ollama is not running.</div>
+                : s.models.length === 0 ? <div className="muted small">No model loaded. Ollama loads one when you use it and unloads it after a few idle minutes.</div>
+                : s.models.map(m => {
+                  const sp = modelSplit(m);
+                  return (
+                    <div key={m.name} className={`model${sp.spills ? " spills" : ""}`}>
+                      <div className="m-top"><b>{m.name}</b><span>{formatBytes(m.size)}</span>
+                        <button disabled={busy === m.name} onClick={() => unload(m.name)} title="Unload now: frees its VRAM and RAM. It loads again the next time you use it.">{busy === m.name ? "…" : "Unload"}</button>
+                      </div>
+                      <div className="m-split"><span className="gpu" style={{ width: `${sp.gpuShare * 100}%` }} /><span className="cpu" /></div>
+                      <div className="small">{Math.round(sp.gpuShare * 100)}% on the GPU{sp.spills ? <span className="warn-text"> · {formatBytes(sp.inRam)} in RAM, runs on the CPU (slow)</span> : " · fits in VRAM"}</div>
                     </div>
-                    <div className="m-split"><span className="gpu" style={{ width: `${sp.gpuShare * 100}%` }} /><span className="cpu" /></div>
-                    <div className="small">{Math.round(sp.gpuShare * 100)}% on the GPU{sp.spills ? <span className="warn-text"> · {formatBytes(sp.inRam)} in RAM, runs on the CPU (slow)</span> : " · fits in VRAM"}</div>
-                  </div>
-                );
-              })}
-          </section>
+                  );
+                })}
+            </section>
 
-          <section className="panel-card">
-            <h3>Biggest programs <Tip align="left" text="Top applications by combined RAM and VRAM (all child processes of an app are added together)." /></h3>
-            <table className="prog">
-              <thead><tr><th>Program</th><th>RAM</th><th>VRAM</th></tr></thead>
-              <tbody>{s.programs.slice(0, 10).map(p => (
-                <tr key={p.name}><td title={`process ${p.pid}`}>{p.name}</td><td>{formatBytes(p.ram)}</td><td className="muted">{p.vram ? formatBytes(p.vram) : "–"}</td></tr>
-              ))}</tbody>
-            </table>
-            <div className="muted small">All processes of a program added together. To close one, use the program itself or Task Manager.</div>
-          </section>
+            <section className="panel-card">
+              <h3>Biggest programs <Tip align="left" text="Top applications by combined RAM and VRAM (all child processes of an app are added together)." /></h3>
+              <table className="prog">
+                <thead><tr><th>Program</th><th>RAM</th><th>VRAM</th></tr></thead>
+                <tbody>{s.programs.slice(0, 10).map(p => (
+                  <tr key={p.name}><td title={`process ${p.pid}`}>{p.name}</td><td>{formatBytes(p.ram)}</td><td className="muted">{p.vram ? formatBytes(p.vram) : "–"}</td></tr>
+                ))}</tbody>
+              </table>
+              <div className="muted small">All processes of a program added together. To close one, use the program itself or Task Manager.</div>
+            </section>
+          </div>
+        )}
+      </section>
 
-          <section className="panel-card alerts-card">
-            <h3>Alerts</h3>
-            {alerts.length === 0 ? <div className="muted small">None since XTRUCTURE started.</div> : (
-              <ul className="alert-log">{alerts.map((a, i) => (
-                <li key={`${a.t}-${a.kind}-${i}`}><span className="muted">{new Date(a.t * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</span> <b>{a.title}</b><div className="small">{a.body}</div></li>
-              ))}</ul>
-            )}
-          </section>
+      <aside className="right">
+        {s && <RecommendationsCard items={recs} onAction={handleRecAction} busyModel={busy} />}
+        <div className="card">
+          <div className="card-title">Alerts</div>
+          {alerts.length === 0 ? <div className="muted small">None since XTRUCTURE started.</div> : (
+            <ul className="alert-log">{alerts.map((a, i) => (
+              <li key={`${a.t}-${a.kind}-${i}`}><span className="muted">{new Date(a.t * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</span> <b>{a.title}</b><div className="small">{a.body}</div></li>
+            ))}</ul>
+          )}
         </div>
-      )}
+      </aside>
     </main>
   );
 }

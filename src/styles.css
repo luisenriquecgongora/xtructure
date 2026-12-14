@@ -420,3 +420,17 @@ html:has(.mini-bar), html:has(.mini-bar) body, html:has(.mini-bar) #root { heigh
 .mini-bar.horizontal .mb-unit-tail { display: inline; }
 .mini-bar.horizontal .wide-only { display: none; }
 .mini-bar.horizontal .mb-actions button { width: 20px; height: 18px; padding: 0; font-size: 11px; line-height: 16px; }
+
+/* Memory 2-column layout with right Recommendations rail + shared Recommendations card */
+.memory-layout { flex: 1; min-height: 0; display: grid; grid-template-columns: 1fr 320px; }
+.rec-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.rec-item { padding: 7px 9px; border-radius: 8px; background: rgba(11, 18, 32, .55); border: 1px solid var(--border); display: flex; flex-direction: column; gap: 4px; }
+.rec-item.rec-high { border-color: rgba(239, 68, 68, .55); }
+.rec-item.rec-medium { border-color: rgba(245, 158, 11, .45); }
+.rec-head { display: flex; align-items: center; gap: 6px; font-size: 12px; line-height: 1.3; }
+.rec-badge { flex: none; font-family: var(--display); font-size: 9px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; padding: 1px 6px; border-radius: 999px; }
+.rec-badge.high { background: rgba(239, 68, 68, .22); color: #FCA5A5; }
+.rec-badge.medium { background: rgba(245, 158, 11, .22); color: #FCD34D; }
+.rec-badge.tip { background: rgba(34, 211, 238, .18); color: var(--cyan); }
+.rec-detail { font-size: 11.5px; color: var(--muted); line-height: 1.38; }
+.rec-act { align-self: flex-start; margin-top: 2px; font-size: 11px; padding: 3px 9px; background: var(--accent); color: #1A1300; border-color: var(--accent-deep); box-shadow: 0 2px 0 #8A5A00; }

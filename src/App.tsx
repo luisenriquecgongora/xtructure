@@ -7,6 +7,8 @@ import { CleanupView } from "./CleanupView";
 import { MemoryView } from "./MemoryView";
 import { ago, FAMILY_COLORS, familyOf, formatBytes, percent } from "./format";
 import { LEVEL_COLORS, levelOf, mainGpu, type MemorySample, meterTooltip, pctOf, topConsumers } from "./memory";
+import { type RecAction, type Recommendation, storageRecommendations } from "./recommendations";
+import { RecommendationsCard } from "./RecommendationsCard";
 import { CraneLogo } from "./Logo";
 import { Tip } from "./Tip";
 
@@ -102,6 +104,16 @@ export default function App() {
     const mount = sysOverview.mountById[id];
     if (mount) scan(mount);
   }, [sysOverview]);
+  const storageRecs = useMemo(
+    () => storageRecommendations(volumes, showOverview ? null : summary),
+    [volumes, summary, showOverview]
+  );
+  const handleStorageRec = useCallback((action: RecAction) => {
+    if (action.kind === "cleanup") setSection("cleanup");
+    else if (action.kind === "scan") scan(action.path);
+    else if (action.kind === "openFolder") open(action.id);
+    else if (action.kind === "reveal") reveal(action.path);
+  }, [open, reveal]);
 
   const scanning = phase.kind === "scanning";
   return (
@@ -198,6 +210,8 @@ export default function App() {
           onReveal={reveal}
           onOpenMemory={() => setSection("memory")}
           onReturnToScan={() => setShowOverview(false)}
+          recs={storageRecs}
+          onRecAction={handleStorageRec}
         />
       )}
 
@@ -254,6 +268,7 @@ export default function App() {
           </section>
 
           <aside className="right">
+            <RecommendationsCard items={storageRecs} onAction={handleStorageRec} />
             {mem && <MemorySummaryCard mem={mem} onOpenMemory={() => setSection("memory")} />}
 
             <div className="card">
@@ -367,7 +382,7 @@ function MemorySummaryCard({ mem, onOpenMemory, wide }: { mem: MemorySample; onO
 }
 
 function SystemOverview({
-  volumes, home, mem, mode, chooseMode, city, folderView, scanning, hasLastScan, onScan, onOpenDrive, onReveal, onOpenMemory, onReturnToScan,
+  volumes, home, mem, mode, chooseMode, city, folderView, scanning, hasLastScan, onScan, onOpenDrive, onReveal, onOpenMemory, onReturnToScan, recs, onRecAction,
 }: {
   volumes: Volume[];
   home: string | null;
@@ -383,6 +398,8 @@ function SystemOverview({
   onReveal: (path: string) => void;
   onOpenMemory: () => void;
   onReturnToScan: () => void;
+  recs: Recommendation[];
+  onRecAction: (a: RecAction) => void;
 }) {
   const totalCap = volumes.reduce((s, v) => s + v.total, 0);
   const totalFree = volumes.reduce((s, v) => s + v.free, 0);
@@ -444,6 +461,7 @@ function SystemOverview({
       </section>
 
       <aside className="right">
+        <RecommendationsCard items={recs} onAction={onRecAction} />
         {mem && <MemorySummaryCard mem={mem} onOpenMemory={onOpenMemory} />}
 
         <div className="card">
