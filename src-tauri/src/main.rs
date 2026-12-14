@@ -54,6 +54,7 @@ struct AppState {
     /// Whether the mini bar registers as a Windows AppBar so maximized windows never overlap it.
     mini_reserve: Mutex<bool>,
     /// Live HWND currently registered with SHAppBarMessage(ABM_NEW), if any.
+    #[cfg(windows)]
     appbar_hwnd: Mutex<Option<isize>>,
 }
 
@@ -152,11 +153,21 @@ struct ProgressEvent {
 }
 
 /// Drives and mounted volumes with their size and free space.
+/// On macOS, filters out internal APFS system helper mounts (`/System/Volumes/*`).
 #[tauri::command]
 fn list_volumes() -> Vec<Volume> {
     let Ok(disks) = sysinfo::Disks::new_with_refreshed_list() else { return vec![] };
     let mut out: Vec<Volume> = disks
         .iter()
+        .filter(|d| {
+            let m = d.mount_point().to_string_lossy();
+            #[cfg(target_os = "macos")]
+            if m.starts_with("/System/Volumes/") || m == "/dev" {
+                return false;
+            }
+            let _ = m;
+            d.total_space() > 0
+        })
         .map(|d| Volume {
             mount: d.mount_point().to_string_lossy().into_owned(),
             name: d.name().to_string_lossy().into_owned(),
@@ -167,6 +178,70 @@ fn list_volumes() -> Vec<Volume> {
     out.sort_by(|a, b| a.mount.cmp(&b.mount));
     out.dedup_by(|a, b| a.mount == b.mount);
     out
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct PeekFolderItem {
+    name: String,
+    path: String,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct PeekFileItem {
+    name: String,
+    path: String,
+    size: u64,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct PeekView {
+    path: String,
+    name: String,
+    parent: Option<String>,
+    folders: Vec<PeekFolderItem>,
+    files: Vec<PeekFileItem>,
+    unreadable: bool,
+}
+
+/// Instant (< 5 ms) single-level folder listing without crawling subfolders.
+/// Lets users browse any drive or directory on-demand before deciding which
+/// folder (if any) to run a full size scan on.
+#[tauri::command]
+fn peek_folder(path: String) -> Result<PeekView, ApiError> {
+    let root = PathBuf::from(&path);
+    if !root.is_dir() {
+        return Err(format!("{path} is not a folder").into());
+    }
+    let name = root.file_name().map(|n| n.to_string_lossy().into_owned()).filter(|n| !n.is_empty()).unwrap_or_else(|| path.clone());
+    let parent = root.parent().map(|p| p.to_string_lossy().into_owned()).filter(|p| !p.is_empty() && p != &path);
+    let mut folders = Vec::new();
+    let mut files = Vec::new();
+    let mut unreadable = false;
+    match std::fs::read_dir(&root) {
+        Ok(rd) => {
+            for e in rd.flatten() {
+                let Ok(ft) = e.file_type() else { continue };
+                if ft.is_symlink() {
+                    continue;
+                }
+                let p = e.path();
+                let entry_name = e.file_name().to_string_lossy().into_owned();
+                if ft.is_dir() {
+                    folders.push(PeekFolderItem { name: entry_name, path: p.to_string_lossy().into_owned() });
+                } else {
+                    let size = e.metadata().map(|m| m.len()).unwrap_or(0);
+                    files.push(PeekFileItem { name: entry_name, path: p.to_string_lossy().into_owned(), size });
+                }
+            }
+        }
+        Err(_) => unreadable = true,
+    }
+    folders.sort_by(|a, b| a.name.to_ascii_lowercase().cmp(&b.name.to_ascii_lowercase()));
+    files.sort_by(|a, b| b.size.cmp(&a.size));
+    Ok(PeekView { path, name, parent, folders, files, unreadable })
 }
 
 /// The user's home folder, the default place to scan without admin rights.
@@ -896,14 +971,18 @@ fn show_mini_menu(app: tauri::AppHandle, state: State<'_, AppState>) -> Result<(
     let reserve = *state.mini_reserve.lock().unwrap();
     let item = |id: &str, label: &str, checked: bool| CheckMenuItemBuilder::with_id(id, label).checked(checked).build(&app);
     let span_label = if cur.is_horizontal() { "Full Width" } else { "Full Height" };
-    let menu = MenuBuilder::new(&app)
+    let mut builder = MenuBuilder::new(&app)
         .item(&item("dock-left", "Dock Left", cur == Dock::Left).map_err(|e| ApiError::from(e.to_string()))?)
         .item(&item("dock-right", "Dock Right", cur == Dock::Right).map_err(|e| ApiError::from(e.to_string()))?)
         .item(&item("dock-top", "Dock Top", cur == Dock::Top).map_err(|e| ApiError::from(e.to_string()))?)
         .item(&item("dock-bottom", "Dock Bottom", cur == Dock::Bottom).map_err(|e| ApiError::from(e.to_string()))?)
         .separator()
-        .item(&item("mini-full-span", span_label, full_span || reserve).map_err(|e| ApiError::from(e.to_string()))?)
-        .item(&item("mini-reserve-space", "Reserve Screen Space (No Overlap)", reserve).map_err(|e| ApiError::from(e.to_string()))?)
+        .item(&item("mini-full-span", span_label, full_span || reserve).map_err(|e| ApiError::from(e.to_string()))?);
+    #[cfg(windows)]
+    {
+        builder = builder.item(&item("mini-reserve-space", "Reserve Screen Space (No Overlap)", reserve).map_err(|e| ApiError::from(e.to_string()))?);
+    }
+    let menu = builder
         .separator()
         .text("mini-toggle-width", "Toggle Thin / Wide")
         .text("mini-open-storage", "Open Full Window")
@@ -1089,7 +1168,7 @@ fn main() {
                 _ => {}
             }
         })
-        .invoke_handler(tauri::generate_handler![list_volumes, home_folder, cached_scans, start_scan, cancel_scan, scan_summary, scan_growth, search_scan, folder, city, find_cleanup, find_advisories, clean, memory_now, memory_history, memory_alerts, unload_model, rescan, open_mini, get_mini_dock, dock_mini, show_mini_menu, set_mini_width, set_mini_height, expand_main, reveal])
+        .invoke_handler(tauri::generate_handler![list_volumes, home_folder, peek_folder, cached_scans, start_scan, cancel_scan, scan_summary, scan_growth, search_scan, folder, city, find_cleanup, find_advisories, clean, memory_now, memory_history, memory_alerts, unload_model, rescan, open_mini, get_mini_dock, dock_mini, show_mini_menu, set_mini_width, set_mini_height, expand_main, reveal])
         .build(tauri::generate_context!())
         .expect("error while building XTRUCTURE")
         .run(|app, event| {

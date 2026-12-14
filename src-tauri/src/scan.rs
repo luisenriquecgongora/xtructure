@@ -99,20 +99,31 @@ pub struct Scan {
     pub scanned_at: i64,
 }
 
-/// Normalizes a drive or folder path into a stable cache key (`C:` / `c:\` -> `c:\`).
+/// Normalizes a drive or folder path into a stable cache key.
+/// Windows: `C:` / `c:/` -> `c:\`, `C:\Users\me\` -> `c:\users\me`.
+/// macOS/Linux: `/Users/me/` -> `/Users/me` (case-folded on macOS APFS), `/` stays `/`.
 pub fn cache_key(path: &str) -> String {
-    let mut s = path.trim().replace('/', "\\");
+    let trimmed = path.trim();
     if cfg!(windows) {
-        s = s.to_ascii_lowercase();
-    }
-    if s.len() == 2 && s.as_bytes()[1] == b':' {
-        s.push('\\');
+        let mut s = trimmed.replace('/', "\\").to_ascii_lowercase();
+        if s.len() == 2 && s.as_bytes()[1] == b':' {
+            s.push('\\');
+        } else {
+            while s.len() > 3 && s.ends_with('\\') {
+                s.pop();
+            }
+        }
+        s
     } else {
-        while s.len() > 3 && s.ends_with('\\') {
+        let mut s = trimmed.replace('\\', "/");
+        if cfg!(target_os = "macos") {
+            s = s.to_ascii_lowercase();
+        }
+        while s.len() > 1 && s.ends_with('/') {
             s.pop();
         }
+        s
     }
-    s
 }
 
 /// Deterministic filename inside `<data_dir>/scans/` for a normalized root path.
@@ -544,8 +555,16 @@ mod tests {
 
     #[test]
     fn cache_round_trips_a_scan_and_normalizes_drive_keys() {
-        assert_eq!(cache_key("C:"), cache_key("c:\\"));
-        assert_eq!(cache_key("C:\\Users\\demo\\"), cache_key("c:/Users/demo"));
+        #[cfg(windows)]
+        {
+            assert_eq!(cache_key("C:"), cache_key("c:\\"));
+            assert_eq!(cache_key("C:\\Users\\demo\\"), cache_key("c:/Users/demo"));
+        }
+        #[cfg(not(windows))]
+        {
+            assert_eq!(cache_key("/"), "/");
+            assert_eq!(cache_key("/Users/demo/"), cache_key("/Users/demo"));
+        }
         let root = tree("cache");
         let mut s = run(&root, 2, &Progress::default());
         s.scanned_at = 1_750_000_000;
