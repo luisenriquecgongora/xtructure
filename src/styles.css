@@ -465,3 +465,14 @@ html:has(.mini-bar), html:has(.mini-bar) body, html:has(.mini-bar) #root { heigh
 .peek-tile { padding: 9px 10px; border-radius: 8px; background: var(--panel); border: 1px solid var(--border); cursor: pointer; display: flex; flex-direction: column; gap: 6px; }
 .peek-tile:hover { border-color: var(--accent); background: var(--panel-2); }
 .peek-tile-actions { display: flex; justify-content: space-between; font-size: 11.5px; }
+
+/* Phase-transition Memory & GPU Tanks */
+.tanks-card { grid-column: 1 / -1; }
+.tanks-legend { display: flex; gap: 12px; flex-wrap: wrap; }
+.tanks-canvas-host { width: 100%; border-radius: 8px; overflow: hidden; border: 1px solid var(--border); background: #09101E; }
+.tanks-canvas-host canvas { display: block; }
+.tanks-meta { display: grid; gap: 10px; margin-top: 8px; }
+.tank-caption { padding: 6px 9px; border-radius: 8px; background: rgba(11, 18, 32, .55); border: 1px solid var(--border); display: flex; flex-direction: column; gap: 2px; }
+.tank-caption.warn { border-color: rgba(245, 158, 11, .55); }
+.tank-caption.danger { border-color: rgba(239, 68, 68, .65); }
+.tank-caption b { font-family: var(--display); font-size: 12px; letter-spacing: .08em; color: var(--cyan); }

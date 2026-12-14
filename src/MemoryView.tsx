@@ -10,7 +10,11 @@ import {
 } from "./memory";
 import { memoryRecommendations, type RecAction } from "./recommendations";
 import { RecommendationsCard } from "./RecommendationsCard";
+import { MemoryTanksView } from "./MemoryTanksView";
 import { Tip } from "./Tip";
+
+type MemVisual = "tanks" | "gauges";
+const MEM_VISUAL_KEY = "xtructure.mem.visual.v1";
 
 function Gauge({ label, used, limit, note, tip, tipAlign }: { label: string; used: number; limit: number; note?: string; tip?: string; tipAlign?: "left" }) {
   const level: Level = levelOf(used, limit);
@@ -63,6 +67,8 @@ export function MemoryView({ onClose }: { onClose: () => void }) {
   const [alerts, setAlerts] = useState<MemoryAlert[]>([]);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState("");
+  const [visual, setVisual] = useState<MemVisual>(() => (localStorage.getItem(MEM_VISUAL_KEY) === "gauges" ? "gauges" : "tanks"));
+  const chooseVisual = (v: MemVisual) => { setVisual(v); localStorage.setItem(MEM_VISUAL_KEY, v); };
 
   useEffect(() => {
     api.memoryNow().then(x => x && setS(x)).catch(() => {});
@@ -100,47 +106,57 @@ export function MemoryView({ onClose }: { onClose: () => void }) {
         <div className="cleanup-head">
           <div>
             <h2>Memory &amp; GPU</h2>
-            <div className="muted">Live every 2 seconds. History stays on this computer for 7 days. You get a Windows notification at 90 %.</div>
+            <div className="muted">Live every 2 seconds. History stays on this computer for 7 days. You get a notification at 90 %.</div>
           </div>
-          <button onClick={onClose}>✕ Close</button>
+          <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+            <div className="mode-switch" role="tablist" aria-label="Memory visualization style">
+              <button role="tab" aria-selected={visual === "tanks"} className={visual === "tanks" ? "on" : ""} onClick={() => chooseVisual("tanks")} title="Live Phase-Transition Tanks: free memory is cool water; used memory boils into fast hot vapor particles">🧪 Live Tanks</button>
+              <button role="tab" aria-selected={visual === "gauges"} className={visual === "gauges" ? "on" : ""} onClick={() => chooseVisual("gauges")} title="Classic numeric gauge cards">📊 Gauges</button>
+            </div>
+            <button onClick={onClose}>✕ Close</button>
+          </div>
         </div>
         {error && <div className="error-bar">{error}</div>}
         {!s ? <div className="muted cleanup-loading">Reading memory…</div> : (
           <div className="memory-grid">
-            <section className="gauges">
-              <Gauge
-                label="RAM"
-                used={s.ramUsed}
-                limit={s.ramTotal}
-                note={(() => { const top = topConsumers(s, "ram", 1)[0]; return top ? `Biggest: ${top.name} (${formatBytes(top.bytes)})` : undefined; })()}
-                tip="Physical system memory used by running programs. Above 85–90%, Windows starts moving data to the disk page file, which feels noticeably slower."
-              />
-              <Gauge
-                label="Memory limit"
-                used={s.commitUsed}
-                limit={s.commitLimit}
-                note="RAM + page file. When full, programs crash."
-                tip="Windows commit charge: all memory promised to apps across physical RAM plus the disk page file. If this reaches 100%, apps fail to allocate memory or crash."
-              />
-              {gpu ? <Gauge
-                label={`VRAM · ${gpu.name.replace(/^NVIDIA GeForce /, "")}`}
-                used={gpu.used}
-                limit={gpu.total}
-                note={[
-                  gpu.temp != null ? `${Math.round(gpu.temp)} °C` : null,
-                  gpu.load != null ? `${Math.round(gpu.load)}% compute` : null,
-                  (() => { const top = topConsumers(s, "gpu", 1)[0]; return top ? `Top: ${top.name} (${formatBytes(top.bytes)})` : null; })(),
-                ].filter(Boolean).join(" · ") || undefined}
-                tip="Dedicated GPU video memory (VRAM), not GPU speed. Used by AI models, 3D apps, browsers and Windows display. When full, local models spill into slower system RAM."
-                tipAlign="left"
-              />
-                : <div className="gauge"><div className="g-label">VRAM <Tip align="left" text="Dedicated GPU video memory. No dedicated GPU was detected on this machine." /></div><div className="muted small">No dedicated GPU found.</div></div>}
-              <div className="gauge">
-                <div className="g-label">Disk reads <Tip align="left" text="Live read speed per drive. Useful for spotting when a large AI model or game is still loading off disk." /></div>
-                {reading.length ? reading.map(({ d, speed }) => <div key={d.mount} className="g-read"><b>{d.mount.replace(/\\$/, "")}</b> {d.name} <span>{speed}</span></div>)
-                  : <div className="muted small">Idle. Shows the speed while a model loads from a drive.</div>}
-              </div>
-            </section>
+            {visual === "tanks" ? (
+              <MemoryTanksView sample={s} />
+            ) : (
+              <section className="gauges">
+                <Gauge
+                  label="RAM"
+                  used={s.ramUsed}
+                  limit={s.ramTotal}
+                  note={(() => { const top = topConsumers(s, "ram", 1)[0]; return top ? `Biggest: ${top.name} (${formatBytes(top.bytes)})` : undefined; })()}
+                  tip="Physical system memory used by running programs. Above 85–90%, Windows starts moving data to the disk page file, which feels noticeably slower."
+                />
+                <Gauge
+                  label="Memory limit"
+                  used={s.commitUsed}
+                  limit={s.commitLimit}
+                  note="RAM + page file. When full, programs crash."
+                  tip="Windows commit charge: all memory promised to apps across physical RAM plus the disk page file. If this reaches 100%, apps fail to allocate memory or crash."
+                />
+                {gpu ? <Gauge
+                  label={`VRAM · ${gpu.name.replace(/^NVIDIA GeForce /, "")}`}
+                  used={gpu.used}
+                  limit={gpu.total}
+                  note={[
+                    gpu.temp != null ? `${Math.round(gpu.temp)} °C` : null,
+                    gpu.load != null ? `${Math.round(gpu.load)}% compute` : null,
+                    (() => { const top = topConsumers(s, "gpu", 1)[0]; return top ? `Top: ${top.name} (${formatBytes(top.bytes)})` : null; })(),
+                  ].filter(Boolean).join(" · ") || undefined}
+                  tip="Dedicated GPU video memory (VRAM), not GPU speed. Used by AI models, 3D apps, browsers and Windows display. When full, local models spill into slower system RAM."
+                  tipAlign="left"
+                />
+                  : <div className="gauge"><div className="g-label">VRAM <Tip align="left" text="Dedicated GPU video memory. No dedicated GPU was detected on this machine." /></div><div className="muted small">No dedicated GPU found.</div></div>}
+                <div className="gauge">
+                  <div className="g-label">Disk reads <Tip align="left" text="Live read speed per drive. Useful for spotting when a large AI model or game is still loading off disk." /></div>
+                  {reading.length ? reading.map(({ d, speed }) => <div key={d.mount} className="g-read"><b>{d.mount.replace(/\\$/, "")}</b> {d.name} <span>{speed}</span></div>)
+                    : <div className="muted small">Idle. Shows the speed while a model loads from a drive.</div>}
+                </div>
+              </section>
+            )}
 
             <section className="panel-card chart-card">
               <div className="card-head">
