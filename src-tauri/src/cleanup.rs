@@ -76,26 +76,36 @@ pub fn measure(path: &Path) -> (u64, i64) {
     (size, newest)
 }
 
-/// Known caches under the home folder: (label, relative path, why, comes back).
-pub fn known_caches() -> Vec<(&'static str, &'static str, &'static str, &'static str)> {
+/// Known caches under the home folder: (label, relative path, why, comes back, optional warning).
+pub fn known_caches() -> Vec<(&'static str, &'static str, &'static str, &'static str, Option<&'static str>)> {
     if cfg!(windows) {
         vec![
-            ("npm cache", r"AppData\Local\npm-cache", "Copies of packages npm already downloaded.", "npm downloads a package again the next time a project needs it."),
-            ("Yarn cache", r"AppData\Local\Yarn\Cache", "Copies of packages Yarn already downloaded.", "Yarn downloads a package again the next time a project needs it."),
-            ("uv cache", r"AppData\Local\uv\cache", "Python packages uv already downloaded.", "uv downloads them again when needed."),
-            ("pip cache", r"AppData\Local\pip\cache", "Python packages pip already downloaded.", "pip downloads them again when needed."),
-            ("Cargo download cache", r".cargo\registry\cache", "Rust crate archives already unpacked elsewhere.", "Cargo downloads a crate again when a build needs it."),
-            ("Hugging Face models", r".cache\huggingface", "AI models downloaded by Python tools.", "A model downloads again the next time it is used (can be large and slow)."),
-            ("CapCut cache", r"AppData\Local\CapCut\User Data\Cache", "Preview and render files. Your CapCut projects are elsewhere.", "CapCut rebuilds previews when you open a project."),
+            ("npm cache", r"AppData\Local\npm-cache", "Copies of packages npm already downloaded.", "npm downloads a package again the next time a project needs it.", None),
+            ("pnpm store", r"AppData\Local\pnpm\store", "Global content-addressed package store used by pnpm.", "pnpm re-downloads packages on the next install.", None),
+            ("Yarn cache", r"AppData\Local\Yarn\Cache", "Copies of packages Yarn already downloaded.", "Yarn downloads a package again the next time a project needs it.", None),
+            ("uv cache", r"AppData\Local\uv\cache", "Python packages uv already downloaded.", "uv downloads them again when needed.", None),
+            ("pip cache", r"AppData\Local\pip\cache", "Python packages pip already downloaded.", "pip downloads them again when needed.", None),
+            ("Cargo download cache", r".cargo\registry\cache", "Rust crate archives already unpacked elsewhere.", "Cargo downloads a crate again when a build needs it.", None),
+            ("NuGet package cache", r".nuget\packages", "Cached .NET NuGet packages.", "dotnet restore downloads packages again when needed.", None),
+            ("Gradle cache", r".gradle\caches", "Cached Java/Android Gradle dependencies.", "Gradle re-downloads dependencies on the next build.", None),
+            ("PyTorch cache", r".cache\torch", "Downloaded PyTorch weights and compiled kernels.", "PyTorch downloads weights again the next time a script needs them.", None),
+            ("Hugging Face models", r".cache\huggingface", "AI models downloaded by Python tools.", "A model downloads again the next time it is used (can be large and slow).", None),
+            ("Ollama models on disk", r".ollama\models", "Local LLM weight files stored by Ollama.", "Pull any model again with `ollama pull <model>`.", Some("Removes all downloaded Ollama models at once. Prefer `ollama rm <model>` in a terminal to remove just one.")),
+            ("CapCut cache", r"AppData\Local\CapCut\User Data\Cache", "Preview and render files. Your CapCut projects are elsewhere.", "CapCut rebuilds previews when you open a project.", None),
         ]
     } else {
         vec![
-            ("npm cache", ".npm/_cacache", "Copies of packages npm already downloaded.", "npm downloads a package again when needed."),
-            ("Yarn cache", "Library/Caches/Yarn", "Copies of packages Yarn already downloaded.", "Yarn downloads a package again when needed."),
-            ("uv cache", ".cache/uv", "Python packages uv already downloaded.", "uv downloads them again when needed."),
-            ("pip cache", "Library/Caches/pip", "Python packages pip already downloaded.", "pip downloads them again when needed."),
-            ("Cargo download cache", ".cargo/registry/cache", "Rust crate archives already unpacked elsewhere.", "Cargo downloads a crate again when needed."),
-            ("Hugging Face models", ".cache/huggingface", "AI models downloaded by Python tools.", "A model downloads again the next time it is used."),
+            ("npm cache", ".npm/_cacache", "Copies of packages npm already downloaded.", "npm downloads a package again when needed.", None),
+            ("pnpm store", "Library/pnpm/store", "Global content-addressed package store used by pnpm.", "pnpm re-downloads packages on the next install.", None),
+            ("Yarn cache", "Library/Caches/Yarn", "Copies of packages Yarn already downloaded.", "Yarn downloads a package again when needed.", None),
+            ("Homebrew cache", "Library/Caches/Homebrew", "Downloaded Homebrew bottles and formula archives.", "Homebrew downloads bottles again if you reinstall a package.", None),
+            ("Xcode DerivedData", "Library/Developer/Xcode/DerivedData", "Compiled build products and indexes generated by Xcode.", "Xcode rebuilds them the next time you open a project.", None),
+            ("uv cache", ".cache/uv", "Python packages uv already downloaded.", "uv downloads them again when needed.", None),
+            ("pip cache", "Library/Caches/pip", "Python packages pip already downloaded.", "pip downloads them again when needed.", None),
+            ("Cargo download cache", ".cargo/registry/cache", "Rust crate archives already unpacked elsewhere.", "Cargo downloads a crate again when needed.", None),
+            ("PyTorch cache", ".cache/torch", "Downloaded PyTorch weights and compiled kernels.", "PyTorch downloads weights again when needed.", None),
+            ("Hugging Face models", ".cache/huggingface", "AI models downloaded by Python tools.", "A model downloads again the next time it is used.", None),
+            ("Ollama models on disk", ".ollama/models", "Local LLM weight files stored by Ollama.", "Pull any model again with `ollama pull <model>`.", Some("Removes all downloaded Ollama models at once. Prefer `ollama rm <model>` to remove just one.")),
         ]
     }
 }
@@ -103,7 +113,7 @@ pub fn known_caches() -> Vec<(&'static str, &'static str, &'static str, &'static
 fn cache_candidates(home: &Path, now: i64) -> Vec<Candidate> {
     known_caches()
         .into_iter()
-        .filter_map(|(label, rel, why, back)| {
+        .filter_map(|(label, rel, why, back, warning)| {
             let p = home.join(rel);
             if !p.is_dir() {
                 return None;
@@ -119,7 +129,7 @@ fn cache_candidates(home: &Path, now: i64) -> Vec<Candidate> {
                 comes_back: back.into(),
                 newest,
                 stale: newest > 0 && now - newest > STALE_DAYS * 86400,
-                warning: None,
+                warning: warning.map(Into::into),
             })
         })
         .collect()
@@ -257,6 +267,115 @@ pub fn artifact_candidates(scan: &Scan, min: u64, now: i64, has: impl Fn(&Path) 
     out
 }
 
+/// Guided optimization advisory for virtual disks (WSL2 / Docker `.vhdx`) and
+/// Windows system stores (`WinSxS`) that must NEVER be sent to the Recycle Bin.
+#[derive(Serialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Advisory {
+    pub id: String,
+    pub title: String,
+    pub path: String,
+    pub size: u64,
+    pub why: String,
+    pub command: String,
+}
+
+const MIN_VHDX_BYTES: u64 = 2 * 1024 * 1024 * 1024; // 2 GB
+const MIN_WINSXS_BYTES: u64 = 10 * 1024 * 1024 * 1024; // 10 GB
+
+fn push_vhdx(out: &mut Vec<Advisory>, seen: &mut std::collections::HashSet<String>, p: PathBuf, size: u64, label: &str) {
+    if size < MIN_VHDX_BYTES {
+        return;
+    }
+    let s = p.to_string_lossy().into_owned();
+    if !seen.insert(s.to_ascii_lowercase()) {
+        return;
+    }
+    out.push(Advisory {
+        id: format!("vhdx:{s}"),
+        title: format!("{label} virtual disk"),
+        path: s.clone(),
+        size,
+        why: "Deleting files inside WSL2 or Docker does not shrink the Windows .vhdx file automatically. Quit Docker Desktop, shut down WSL, then compact it safely in an Admin PowerShell.".into(),
+        command: format!("wsl --shutdown; Optimize-VHD -Path \"{s}\" -Mode Full"),
+    });
+}
+
+/// Finds read-only guided optimizations (WSL2 / Docker `.vhdx` disks and WinSxS).
+pub fn find_advisories(home: Option<&Path>, scan: Option<&Scan>) -> Vec<Advisory> {
+    let mut out: Vec<Advisory> = Vec::new();
+    let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
+
+    if let Some(h) = home {
+        for (label, rel) in [
+            ("Docker Desktop", r"AppData\Local\Docker\wsl\data\ext4.vhdx"),
+            ("Docker Desktop", r"AppData\Local\Docker\wsl\disk\docker_data.vhdx"),
+        ] {
+            let p = h.join(rel);
+            if let Ok(m) = std::fs::metadata(&p) {
+                push_vhdx(&mut out, &mut seen, p, m.len(), label);
+            }
+        }
+        if let Ok(rd) = std::fs::read_dir(h.join(r"AppData\Local\Packages")) {
+            for e in rd.flatten() {
+                let p = e.path().join("LocalState").join("ext4.vhdx");
+                if let Ok(m) = std::fs::metadata(&p) {
+                    push_vhdx(&mut out, &mut seen, p, m.len(), "WSL2");
+                }
+            }
+        }
+        #[cfg(target_os = "macos")]
+        {
+            let docker_raw = h.join("Library/Containers/com.docker.docker/Data/vms/0/data/Docker.raw");
+            if let Ok(m) = std::fs::metadata(&docker_raw) {
+                if m.len() >= MIN_VHDX_BYTES {
+                    let s = docker_raw.to_string_lossy().into_owned();
+                    if seen.insert(s.to_ascii_lowercase()) {
+                        out.push(Advisory {
+                            id: format!("docker-raw:{s}"),
+                            title: "Docker Desktop virtual disk (Docker.raw)".into(),
+                            path: s,
+                            size: m.len(),
+                            why: "Docker's VM disk image on macOS grows as images accumulate. Prune unused images/volumes in Terminal, or reduce Disk image size in Docker Desktop Settings.".into(),
+                            command: "docker system prune -a --volumes".into(),
+                        });
+                    }
+                }
+            }
+        }
+    }
+
+    if let Some(s) = scan {
+        for (i, n) in s.nodes.iter().enumerate() {
+            let id = i as u32;
+            for f in &n.big_files {
+                if f.name.to_ascii_lowercase().ends_with(".vhdx") && f.size >= MIN_VHDX_BYTES {
+                    let mut p = s.path_of(id);
+                    p.push(&f.name);
+                    let label = if p.to_string_lossy().to_ascii_lowercase().contains("docker") { "Docker" } else { "WSL2 / Hyper-V" };
+                    push_vhdx(&mut out, &mut seen, p, f.size, label);
+                }
+            }
+            if n.name.eq_ignore_ascii_case("WinSxS") && n.total >= MIN_WINSXS_BYTES {
+                let p = s.path_of(id).to_string_lossy().into_owned();
+                if seen.insert(p.to_ascii_lowercase()) {
+                    out.push(Advisory {
+                        id: format!("winsxs:{p}"),
+                        title: "Windows Component Store (WinSxS)".into(),
+                        path: p,
+                        size: n.total,
+                        why: "Never delete files in WinSxS manually. Use Windows' built-in DISM cleanup in an Admin Command Prompt to remove superseded update files safely.".into(),
+                        command: "Dism.exe /online /Cleanup-Image /StartComponentCleanup".into(),
+                    });
+                }
+            }
+        }
+    }
+
+    out.sort_by(|a, b| b.size.cmp(&a.size));
+    out
+}
+
 /// Everything worth cleaning: caches and temp (always), project output (when a scan exists).
 pub fn find(home: Option<&Path>, scan: Option<&Scan>) -> Vec<Candidate> {
     let now = now_secs();
@@ -369,5 +488,20 @@ mod tests {
         let r = to_recycle_bin(&["C:\\Windows".into()], &["C:\\somewhere\\else".into()]);
         assert!(r.moved.is_empty());
         assert_eq!(r.failed.len(), 1);
+    }
+
+    #[test]
+    fn advisories_detect_vhdx_and_winsxs_from_scan() {
+        let gb = 1024 * 1024 * 1024;
+        let mut root = node("C:", None, vec![1, 2], 0, 0);
+        let mut docker = node("Docker", Some(0), vec![], 5 * gb, 0);
+        docker.big_files.push(crate::scan::FileEntry { name: "docker_data.vhdx".into(), size: 5 * gb, modified: 0 });
+        let winsxs = node("WinSxS", Some(0), vec![], 18 * gb, 0);
+        root.total = 23 * gb;
+        let scan = Scan { root_path: PathBuf::from("C:\\"), nodes: vec![root, docker, winsxs], ..Default::default() };
+        let adv = find_advisories(None, Some(&scan));
+        assert_eq!(adv.len(), 2);
+        assert!(adv[0].command.contains("StartComponentCleanup"));
+        assert!(adv[1].command.contains("Optimize-VHD"));
     }
 }

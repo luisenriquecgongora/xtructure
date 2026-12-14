@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { CONSTRUCTION_DAYS, FLOOR, MAX_HEIGHT, MIN_HEIGHT, WORLD, depthSorted, heightFor, hitTest, iso, layoutCity, lotAt, shade, weather, type CityData } from "../src/city.ts";
+import { CONSTRUCTION_DAYS, FLOOR, MAX_HEIGHT, MIN_HEIGHT, WORLD, buildSystemCity, depthSorted, heightFor, hitTest, iso, layoutCity, lotAt, shade, weather, type CityData } from "../src/city.ts";
 
 const NOW = 2_000_000_000;
 const day = 86400;
@@ -77,4 +77,20 @@ test("colour helpers", () => {
   assert.equal(shade("#ffffff", 2), "#ffffff");
   assert.equal(weather("#ff0000", 1), "#555555");
   assert.equal(weather("#123456", 0), "#123456");
+});
+
+test("buildSystemCity creates a whole-PC overview with one district per drive", () => {
+  const G = 1024 ** 3;
+  const { city, mountById } = buildSystemCity([
+    { mount: "C:\\", name: "OS", total: 500 * G, free: 50 * G },
+    { mount: "F:\\", name: "Data", total: 2000 * G, free: 1600 * G },
+  ]);
+  assert.equal(city.folder.size, 2500 * G);
+  assert.equal(city.districts.length, 2);
+  assert.equal(mountById[1], "C:\\");
+  assert.equal(mountById[2], "F:\\");
+  assert.equal(city.districts[0].buildings.length, 2);
+  const layout = layoutCity(city, NOW);
+  assert.equal(layout.lots.length, 2);
+  assert.equal(layout.blocks.length, 4);
 });

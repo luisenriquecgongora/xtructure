@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { asShares, downsample, levelOf, mainGpu, type MemoryPoint, type MemorySample, modelSplit, readSpeed } from "../src/memory.ts";
+import { appStateSummary, asShares, downsample, levelOf, mainGpu, type MemoryPoint, type MemorySample, meterTooltip, modelSplit, readSpeed, topConsumers } from "../src/memory.ts";
 
 const G = 1024 ** 3;
 const pt = (t: number, ram: number): MemoryPoint => ({ t, ram, ramTotal: 16 * G, commit: ram, commitLimit: 25 * G, vram: 0, vramTotal: 4 * G, ramMax: ram, commitMax: ram, vramMax: 0 });
@@ -43,4 +43,56 @@ test("a model that does not fit in VRAM is flagged with what sits in RAM", () =>
 test("disk speed shows only while reading", () => {
   assert.equal(readSpeed({ mount: "F:\\", name: "SSD", bytesPerSec: 300 * 1024 * 1024 }), "300 MB/s");
   assert.equal(readSpeed({ mount: "F:\\", name: "SSD", bytesPerSec: 12_000 }), null);
+});
+
+test("topConsumers ranks apps by RAM, VRAM or combined usage", () => {
+  const s: MemorySample = {
+    t: 1,
+    ramUsed: 12 * G, ramTotal: 16 * G,
+    commitUsed: 16 * G, commitLimit: 24 * G,
+    gpus: [{ name: "NVIDIA GeForce GTX 1650", total: 4 * G, used: 3 * G, temp: 71, load: 42 }],
+    disks: [],
+    programs: [
+      { pid: 1, name: "chrome", ram: 4 * G, vram: 200 * 1024 * 1024 },
+      { pid: 2, name: "ollama", ram: 1 * G, vram: 2.5 * G },
+      { pid: 3, name: "notepad", ram: 20 * 1024 * 1024, vram: 0 },
+    ],
+    models: [{ name: "llama3:8b", size: 4 * G, vram: 2.5 * G, expires: "" }],
+    ollama: true,
+  };
+  assert.deepEqual(topConsumers(s, "gpu", 3).map(x => x.name), ["ollama", "chrome"]);
+  assert.deepEqual(topConsumers(s, "ram", 2).map(x => x.name), ["chrome", "ollama"]);
+  assert.deepEqual(topConsumers(s, "max", 2).map(x => x.name), ["chrome", "ollama"]);
+});
+
+test("meterTooltip explains GPU VRAM percentage, compute load, models and top apps", () => {
+  const s: MemorySample = {
+    t: 1,
+    ramUsed: 11 * G, ramTotal: 16 * G,
+    commitUsed: 15 * G, commitLimit: 24 * G,
+    gpus: [{ name: "NVIDIA GeForce GTX 1650", total: 4 * G, used: 2.8 * G, temp: 71, load: 35 }],
+    disks: [{ mount: "F:\\", name: "SSD", bytesPerSec: 250 * 1024 * 1024 }],
+    programs: [
+      { pid: 1, name: "ollama", ram: 2 * G, vram: 2.2 * G },
+      { pid: 2, name: "Code", ram: 3 * G, vram: 200 * 1024 * 1024 },
+    ],
+    models: [{ name: "llama3:8b", size: 4 * G, vram: 2.2 * G, expires: "" }],
+    ollama: true,
+  };
+  const gpuTip = meterTooltip("gpu", s);
+  assert.match(gpuTip, /GPU Memory \(VRAM\)/);
+  assert.match(gpuTip, /70%/);
+  assert.match(gpuTip, /GPU compute load: 35%/);
+  assert.match(gpuTip, /llama3:8b/);
+  assert.match(gpuTip, /Why \(top VRAM apps\): ollama/);
+
+  const ramTip = meterTooltip("ram", s);
+  assert.match(ramTip, /Why \(top RAM apps\): Code/);
+  assert.match(ramTip, /Models spilling into RAM: llama3:8b/);
+
+  const state = appStateSummary(s, false, true);
+  assert.match(state, /RAM 69%/);
+  assert.match(state, /GPU VRAM 70%/);
+  assert.match(state, /1 model loaded \(1 spilling into RAM\)/);
+  assert.match(state, /F: 250 MB\/s/);
 });

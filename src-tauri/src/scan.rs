@@ -12,19 +12,20 @@
 //!   placeholders) take no disk space: they are summed as `cloud_bytes`, not size.
 
 use std::collections::VecDeque;
+use std::io::{BufReader, BufWriter};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 /// Files this big or bigger are kept by name.
 pub const BIG_FILE: u64 = 1024 * 1024;
 /// Biggest files kept for the whole scan.
 pub const TOP_FILES: usize = 50;
 
-#[derive(Debug, Clone, Serialize, PartialEq)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct FileEntry {
     pub name: String,
@@ -33,7 +34,7 @@ pub struct FileEntry {
     pub modified: i64,
 }
 
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct DirNode {
     pub name: String,
     pub parent: Option<u32>,
@@ -54,7 +55,7 @@ pub struct DirNode {
 }
 
 /// Bytes per age bucket of files: changed in the last 30 days, 6 months, year, or older.
-#[derive(Debug, Clone, Default, Serialize, PartialEq)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct AgeBuckets {
     pub month: u64,
@@ -81,7 +82,7 @@ impl AgeBuckets {
     }
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Serialize, Deserialize)]
 pub struct Scan {
     pub root_path: PathBuf,
     pub nodes: Vec<DirNode>,
@@ -93,6 +94,117 @@ pub struct Scan {
     pub unreadable: u64,
     pub seconds: f64,
     pub cancelled: bool,
+    /// Unix timestamp (seconds) when this scan completed.
+    #[serde(default)]
+    pub scanned_at: i64,
+}
+
+/// Normalizes a drive or folder path into a stable cache key.
+/// Windows: `C:` / `c:/` -> `c:\`, `C:\Users\me\` -> `c:\users\me`.
+/// macOS/Linux: `/Users/me/` -> `/Users/me` (case-folded on macOS APFS), `/` stays `/`.
+pub fn cache_key(path: &str) -> String {
+    let trimmed = path.trim();
+    if cfg!(windows) {
+        let mut s = trimmed.replace('/', "\\").to_ascii_lowercase();
+        if s.len() == 2 && s.as_bytes()[1] == b':' {
+            s.push('\\');
+        } else {
+            while s.len() > 3 && s.ends_with('\\') {
+                s.pop();
+            }
+        }
+        s
+    } else {
+        let mut s = trimmed.replace('\\', "/");
+        if cfg!(target_os = "macos") {
+            s = s.to_ascii_lowercase();
+        }
+        while s.len() > 1 && s.ends_with('/') {
+            s.pop();
+        }
+        s
+    }
+}
+
+/// Deterministic filename inside `<data_dir>/scans/` for a normalized root path.
+pub fn cache_file(data_dir: &Path, path: &str) -> PathBuf {
+    let key = cache_key(path);
+    // FNV-1a 64-bit hash keeps file names short and safe on every OS.
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for b in key.as_bytes() {
+        hash ^= *b as u64;
+        hash = hash.wrapping_mul(0x0100_0000_01b3);
+    }
+    let prefix: String = key.chars().filter(|c| c.is_ascii_alphanumeric()).take(12).collect();
+    data_dir.join("scans").join(format!("{prefix}-{hash:016x}.json"))
+}
+
+/// Previous-snapshot path for computing "What grew since last scan" diffs.
+pub fn prev_cache_file(data_dir: &Path, path: &str) -> PathBuf {
+    cache_file(data_dir, path).with_extension("prev.json")
+}
+
+/// Atomically writes a finished scan snapshot to disk, keeping the prior snapshot
+/// as `.prev.json` so the UI can show what grew or shrank since the last scan.
+pub fn save_cache(data_dir: &Path, scan: &Scan) {
+    if scan.cancelled || scan.nodes.is_empty() {
+        return;
+    }
+    let path = cache_file(data_dir, &scan.root_path.to_string_lossy());
+    if let Some(dir) = path.parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
+    if path.exists() {
+        let prev = prev_cache_file(data_dir, &scan.root_path.to_string_lossy());
+        let _ = std::fs::copy(&path, &prev);
+    }
+    let tmp = path.with_extension("json.tmp");
+    if let Ok(f) = std::fs::File::create(&tmp) {
+        if serde_json::to_writer(BufWriter::new(f), scan).is_ok() {
+            let _ = std::fs::rename(&tmp, &path);
+        } else {
+            let _ = std::fs::remove_file(&tmp);
+        }
+    }
+}
+
+/// Loads a cached scan snapshot from disk, if one exists and parses cleanly.
+pub fn load_cache(data_dir: &Path, root_path: &str) -> Option<Scan> {
+    let f = std::fs::File::open(cache_file(data_dir, root_path)).ok()?;
+    let scan: Scan = serde_json::from_reader(BufReader::new(f)).ok()?;
+    (!scan.nodes.is_empty()).then_some(scan)
+}
+
+/// Loads the previous cached scan snapshot for diffing against the current scan.
+pub fn load_prev_cache(data_dir: &Path, root_path: &str) -> Option<Scan> {
+    let f = std::fs::File::open(prev_cache_file(data_dir, root_path)).ok()?;
+    let scan: Scan = serde_json::from_reader(BufReader::new(f)).ok()?;
+    (!scan.nodes.is_empty()).then_some(scan)
+}
+
+/// Lists all cached scan roots and their timestamps from `<data_dir>/scans/`.
+pub fn list_cached(data_dir: &Path) -> Vec<(String, i64)> {
+    #[derive(Deserialize)]
+    struct Head {
+        root_path: PathBuf,
+        #[serde(default)]
+        scanned_at: i64,
+    }
+    let Ok(rd) = std::fs::read_dir(data_dir.join("scans")) else { return vec![] };
+    let mut out = Vec::new();
+    for entry in rd.flatten() {
+        let p = entry.path();
+        let name = p.file_name().and_then(|n| n.to_str()).unwrap_or("");
+        if !name.ends_with(".json") || name.ends_with(".prev.json") {
+            continue;
+        }
+        if let Ok(f) = std::fs::File::open(&p) {
+            if let Ok(h) = serde_json::from_reader::<_, Head>(BufReader::new(f)) {
+                out.push((h.root_path.to_string_lossy().into_owned(), h.scanned_at));
+            }
+        }
+    }
+    out
 }
 
 impl Scan {
@@ -293,6 +405,15 @@ pub fn roll_up(nodes: &mut [DirNode]) {
 
 /// Scans `root` with `threads` workers. Reads only: nothing on disk is changed.
 pub fn run(root: &Path, threads: usize, progress: &Progress) -> Scan {
+    run_with_snapshots(root, threads, progress, None, |_| {})
+}
+
+/// Scans `root` while optionally streaming rolled-up partial `Scan` snapshots every
+/// `snapshot_every` so the UI can render and grow the 3D City / 2D Map live.
+pub fn run_with_snapshots<F>(root: &Path, threads: usize, progress: &Progress, snapshot_every: Option<std::time::Duration>, on_snapshot: F) -> Scan
+where
+    F: Fn(Scan) + Send + Sync,
+{
     let started = std::time::Instant::now();
     let now = now_secs();
     let shared = Arc::new(Shared {
@@ -300,7 +421,35 @@ pub fn run(root: &Path, threads: usize, progress: &Progress) -> Scan {
         queue: Mutex::new((VecDeque::from([(0u32, root.to_path_buf())]), 0)),
         wake: Condvar::new(),
     });
+    let finished = AtomicBool::new(false);
     let locals: Vec<Local> = std::thread::scope(|s| {
+        let snap_handle = snapshot_every.map(|interval| {
+            let shared = Arc::clone(&shared);
+            let fin = &finished;
+            let on_snap = &on_snapshot;
+            s.spawn(move || {
+                let mut next = std::time::Instant::now() + interval;
+                while !fin.load(Ordering::Relaxed) && !progress.cancel.load(Ordering::Relaxed) {
+                    std::thread::sleep(std::time::Duration::from_millis(120));
+                    if fin.load(Ordering::Relaxed) || progress.cancel.load(Ordering::Relaxed) {
+                        break;
+                    }
+                    if std::time::Instant::now() >= next && progress.bytes.load(Ordering::Relaxed) > 0 {
+                        let mut snap_nodes = shared.nodes.lock().unwrap().clone();
+                        roll_up(&mut snap_nodes);
+                        if snap_nodes.first().map(|n| n.total).unwrap_or(0) > 0 {
+                            on_snap(Scan {
+                                root_path: root.to_path_buf(),
+                                nodes: snap_nodes,
+                                seconds: started.elapsed().as_secs_f64(),
+                                ..Default::default()
+                            });
+                        }
+                        next = std::time::Instant::now() + interval;
+                    }
+                }
+            })
+        });
         let handles: Vec<_> = (0..threads.max(1))
             .map(|_| {
                 let shared = Arc::clone(&shared);
@@ -341,7 +490,12 @@ pub fn run(root: &Path, threads: usize, progress: &Progress) -> Scan {
                 })
             })
             .collect();
-        handles.into_iter().map(|h| h.join().unwrap_or_default()).collect()
+        let out = handles.into_iter().map(|h| h.join().unwrap_or_default()).collect();
+        finished.store(true, Ordering::Relaxed);
+        if let Some(h) = snap_handle {
+            let _ = h.join();
+        }
+        out
     });
 
     let mut nodes = std::mem::take(&mut *shared.nodes.lock().unwrap());
@@ -371,6 +525,7 @@ pub fn run(root: &Path, threads: usize, progress: &Progress) -> Scan {
         unreadable,
         seconds: started.elapsed().as_secs_f64(),
         cancelled: progress.cancel.load(Ordering::Relaxed),
+        scanned_at: 0,
     }
 }
 
@@ -438,5 +593,34 @@ mod tests {
         b.add(now - 200 * 86_400, now, 4);
         b.add(now - 399 * 86_400, now, 8);
         assert_eq!(b, AgeBuckets { month: 1, half_year: 2, year: 4, older: 8 });
+    }
+
+    #[test]
+    fn cache_round_trips_a_scan_and_normalizes_drive_keys() {
+        #[cfg(windows)]
+        {
+            assert_eq!(cache_key("C:"), cache_key("c:\\"));
+            assert_eq!(cache_key("C:\\Users\\demo\\"), cache_key("c:/Users/demo"));
+        }
+        #[cfg(not(windows))]
+        {
+            assert_eq!(cache_key("/"), "/");
+            assert_eq!(cache_key("/Users/demo/"), cache_key("/Users/demo"));
+        }
+        let root = tree("cache");
+        let mut s = run(&root, 2, &Progress::default());
+        s.scanned_at = 1_750_000_000;
+        let data_dir = std::env::temp_dir().join(format!("xtructure-cache-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&data_dir);
+        save_cache(&data_dir, &s);
+        let loaded = load_cache(&data_dir, &root.to_string_lossy()).expect("cached scan loads");
+        assert_eq!(loaded.nodes.len(), s.nodes.len());
+        assert_eq!(loaded.nodes[0].total, s.nodes[0].total);
+        assert_eq!(loaded.scanned_at, 1_750_000_000);
+        let listed = list_cached(&data_dir);
+        assert_eq!(listed.len(), 1);
+        assert_eq!(listed[0].1, 1_750_000_000);
+        let _ = fs::remove_dir_all(&root);
+        let _ = fs::remove_dir_all(&data_dir);
     }
 }
