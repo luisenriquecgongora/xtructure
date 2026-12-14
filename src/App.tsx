@@ -31,6 +31,7 @@ export default function App() {
   const [searchQuery, setSearchQuery] = useState("");
   const [searchHits, setSearchHits] = useState<SearchHit[]>([]);
   const [searchInputRef] = [useRef<HTMLInputElement>(null)];
+  const openIdRef = useRef(0);
   const [peek, setPeek] = useState<PeekView | null>(null);
   const [showOverview, setShowOverview] = useState(true);
   const [error, setError] = useState("");
@@ -47,7 +48,11 @@ export default function App() {
   }, [mode, view]);
 
   const open = useCallback((id: number) => {
-    api.folder(id).then(setView).catch(e => setError(String(e?.message || e)));
+    openIdRef.current = id;
+    api.folder(id).then(setView).catch(e => {
+      if (id !== 0) { openIdRef.current = 0; api.folder(0).then(setView).catch(() => {}); }
+      else setError(String(e?.message || e));
+    });
   }, []);
   const reveal = useCallback((path: string) => {
     api.reveal(path).catch(e => setError(String(e?.message || e)));
@@ -60,9 +65,10 @@ export default function App() {
     api.scanSummary().then(s => { if (s) { setSummary(s); setPhase({ kind: "done" }); setShowOverview(false); open(0); api.scanGrowth().then(setGrowth).catch(() => {}); } }).catch(() => {});
     api.memoryNow().then(x => x && setMem(x)).catch(() => {});
     const offs = [
-      api.onStarted(path => setPhase(ph => (ph.kind === "scanning" ? ph : { kind: "scanning", path, progress: null }))),
+      api.onStarted(path => { openIdRef.current = 0; setPhase(ph => (ph.kind === "scanning" ? ph : { kind: "scanning", path, progress: null })); }),
       api.onProgress(p => setPhase(ph => (ph.kind === "scanning" ? { ...ph, progress: p } : ph))),
-      api.onDone(s => { setSummary(s); setPhase({ kind: "done" }); setShowOverview(false); setPeek(null); setSearchQuery(""); setSearchHits([]); open(0); api.cachedScans().then(setCached).catch(() => {}); api.scanGrowth().then(setGrowth).catch(() => {}); }),
+      api.onSnapshot(s => { setSummary(s); setShowOverview(false); setPeek(null); open(openIdRef.current); }),
+      api.onDone(s => { setSummary(s); setPhase({ kind: "done" }); setShowOverview(false); setPeek(null); setSearchQuery(""); setSearchHits([]); open(openIdRef.current); api.cachedScans().then(setCached).catch(() => {}); api.scanGrowth().then(setGrowth).catch(() => {}); }),
       api.onMemory(setMem),
       api.onOpenView(target => {
         if (target === "memory") setSection("memory");
@@ -241,7 +247,7 @@ export default function App() {
 
       {scanning && (
         <div className="progress">
-          <div className="progress-line"><span className="progress-tag">Building the city</span> <b>{phase.path}</b></div>
+          <div className="progress-line"><span className="progress-tag">Building the city</span> <b>{phase.path}</b> <span className="muted small">· live 3D map updates every 1.5 s</span></div>
           <div className="progress-stats">
             <span><b>{(phase.progress?.files ?? 0).toLocaleString()}</b> files</span>
             <span><b>{(phase.progress?.folders ?? 0).toLocaleString()}</b> folders</span>

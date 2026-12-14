@@ -330,7 +330,18 @@ fn start_scan(app: tauri::AppHandle, state: State<'_, AppState>, path: String, f
     });
 
     std::thread::spawn(move || {
-        let mut result = scan::run(&root, threads, &progress);
+        let app_snap = app.clone();
+        let prog_snap = Arc::clone(&progress);
+        let mut result = scan::run_with_snapshots(&root, threads, &progress, Some(Duration::from_millis(1500)), move |partial| {
+            let state = app_snap.state::<AppState>();
+            let current = state.progress.lock().unwrap().as_ref().map(|p| Arc::ptr_eq(p, &prog_snap)).unwrap_or(false);
+            if !current {
+                return;
+            }
+            let summary = insights::summary(&partial);
+            *state.scan.lock().unwrap() = Some(Arc::new(partial));
+            let _ = app_snap.emit("scan-snapshot", summary);
+        });
         result.scanned_at = unix_now();
         let state = app.state::<AppState>();
         // A newer scan may have started meanwhile; only the current one is kept.

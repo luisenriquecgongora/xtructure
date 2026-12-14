@@ -25,7 +25,7 @@ export function CityView({ data, onOpen, onUp, onReveal }: { data: CityData; onO
   const drag = useRef<{ x: number; y: number; cx: number; cy: number; moved: boolean } | null>(null);
   const layout = useMemo(() => layoutCity(data, Date.now() / 1000), [data]);
 
-  useEffect(() => { setSelected(null); }, [data]);
+  useEffect(() => { setSelected(null); }, [data.folder.path]);
 
   useEffect(() => {
     const el = host.current;
@@ -35,13 +35,14 @@ export function CityView({ data, onOpen, onUp, onReveal }: { data: CityData; onO
     return () => ro.disconnect();
   }, []);
 
-  // Fit the whole city on screen whenever a new folder opens or the panel resizes.
+  // Fit the whole city on screen whenever a new folder opens or the panel resizes
+  // (keyed on path so live progressive scan updates preserve the user's pan & zoom).
   useEffect(() => {
     if (!size.w || !size.h) return;
     const g = groundBounds();
     const zoom = Math.min(size.w / (g.maxX - g.minX), size.h / (g.maxY - g.minY)) * 0.92;
     setCam({ zoom, x: size.w / 2 - ((g.minX + g.maxX) / 2) * zoom, y: size.h / 2 - ((g.minY + g.maxY) / 2) * zoom });
-  }, [data, size.w, size.h]);
+  }, [data.folder.path, size.w, size.h]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {

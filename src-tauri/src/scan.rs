@@ -405,6 +405,15 @@ pub fn roll_up(nodes: &mut [DirNode]) {
 
 /// Scans `root` with `threads` workers. Reads only: nothing on disk is changed.
 pub fn run(root: &Path, threads: usize, progress: &Progress) -> Scan {
+    run_with_snapshots(root, threads, progress, None, |_| {})
+}
+
+/// Scans `root` while optionally streaming rolled-up partial `Scan` snapshots every
+/// `snapshot_every` so the UI can render and grow the 3D City / 2D Map live.
+pub fn run_with_snapshots<F>(root: &Path, threads: usize, progress: &Progress, snapshot_every: Option<std::time::Duration>, on_snapshot: F) -> Scan
+where
+    F: Fn(Scan) + Send + Sync,
+{
     let started = std::time::Instant::now();
     let now = now_secs();
     let shared = Arc::new(Shared {
@@ -412,7 +421,35 @@ pub fn run(root: &Path, threads: usize, progress: &Progress) -> Scan {
         queue: Mutex::new((VecDeque::from([(0u32, root.to_path_buf())]), 0)),
         wake: Condvar::new(),
     });
+    let finished = AtomicBool::new(false);
     let locals: Vec<Local> = std::thread::scope(|s| {
+        let snap_handle = snapshot_every.map(|interval| {
+            let shared = Arc::clone(&shared);
+            let fin = &finished;
+            let on_snap = &on_snapshot;
+            s.spawn(move || {
+                let mut next = std::time::Instant::now() + interval;
+                while !fin.load(Ordering::Relaxed) && !progress.cancel.load(Ordering::Relaxed) {
+                    std::thread::sleep(std::time::Duration::from_millis(120));
+                    if fin.load(Ordering::Relaxed) || progress.cancel.load(Ordering::Relaxed) {
+                        break;
+                    }
+                    if std::time::Instant::now() >= next && progress.bytes.load(Ordering::Relaxed) > 0 {
+                        let mut snap_nodes = shared.nodes.lock().unwrap().clone();
+                        roll_up(&mut snap_nodes);
+                        if snap_nodes.first().map(|n| n.total).unwrap_or(0) > 0 {
+                            on_snap(Scan {
+                                root_path: root.to_path_buf(),
+                                nodes: snap_nodes,
+                                seconds: started.elapsed().as_secs_f64(),
+                                ..Default::default()
+                            });
+                        }
+                        next = std::time::Instant::now() + interval;
+                    }
+                }
+            })
+        });
         let handles: Vec<_> = (0..threads.max(1))
             .map(|_| {
                 let shared = Arc::clone(&shared);
@@ -453,7 +490,12 @@ pub fn run(root: &Path, threads: usize, progress: &Progress) -> Scan {
                 })
             })
             .collect();
-        handles.into_iter().map(|h| h.join().unwrap_or_default()).collect()
+        let out = handles.into_iter().map(|h| h.join().unwrap_or_default()).collect();
+        finished.store(true, Ordering::Relaxed);
+        if let Some(h) = snap_handle {
+            let _ = h.join();
+        }
+        out
     });
 
     let mut nodes = std::mem::take(&mut *shared.nodes.lock().unwrap());

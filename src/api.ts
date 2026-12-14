@@ -62,5 +62,6 @@ export const api = {
   onMiniDock: (cb: (dock: DockEdge) => void): Promise<UnlistenFn> => listen<DockEdge>("mini-dock", e => cb(e.payload)),
   onStarted: (cb: (path: string) => void): Promise<UnlistenFn> => listen<string>("scan-started", e => cb(e.payload)),
   onProgress: (cb: (p: ScanProgress) => void): Promise<UnlistenFn> => listen<ScanProgress>("scan-progress", e => cb(e.payload)),
+  onSnapshot: (cb: (s: Summary) => void): Promise<UnlistenFn> => listen<Summary>("scan-snapshot", e => cb(e.payload)),
   onDone: (cb: (s: Summary) => void): Promise<UnlistenFn> => listen<Summary>("scan-done", e => cb(e.payload)),
 };
