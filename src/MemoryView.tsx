@@ -10,11 +10,12 @@ import {
 } from "./memory";
 import { memoryRecommendations, type RecAction } from "./recommendations";
 import { RecommendationsCard } from "./RecommendationsCard";
+import { MemoryEngineView } from "./MemoryEngineView";
 import { MemoryTanksView } from "./MemoryTanksView";
 import { Tip } from "./Tip";
 
-type MemVisual = "tanks" | "gauges";
-const MEM_VISUAL_KEY = "xtructure.mem.visual.v1";
+type MemVisual = "engine" | "gauges" | "tanks";
+const MEM_VISUAL_KEY = "xtructure.mem.visual.v2";
 
 function Gauge({ label, used, limit, note, tip, tipAlign }: { label: string; used: number; limit: number; note?: string; tip?: string; tipAlign?: "left" }) {
   const level: Level = levelOf(used, limit);
@@ -67,7 +68,10 @@ export function MemoryView({ onClose }: { onClose: () => void }) {
   const [alerts, setAlerts] = useState<MemoryAlert[]>([]);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState("");
-  const [visual, setVisual] = useState<MemVisual>(() => (localStorage.getItem(MEM_VISUAL_KEY) === "gauges" ? "gauges" : "tanks"));
+  const [visual, setVisual] = useState<MemVisual>(() => {
+    const saved = localStorage.getItem(MEM_VISUAL_KEY);
+    return saved === "gauges" || saved === "tanks" ? saved : "engine";
+  });
   const chooseVisual = (v: MemVisual) => { setVisual(v); localStorage.setItem(MEM_VISUAL_KEY, v); };
 
   useEffect(() => {
@@ -110,8 +114,9 @@ export function MemoryView({ onClose }: { onClose: () => void }) {
           </div>
           <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
             <div className="mode-switch" role="tablist" aria-label="Memory visualization style">
-              <button role="tab" aria-selected={visual === "tanks"} className={visual === "tanks" ? "on" : ""} onClick={() => chooseVisual("tanks")} title="Live Phase-Transition Tanks: free memory is cool water; used memory boils into fast hot vapor particles">🧪 Live Tanks</button>
+              <button role="tab" aria-selected={visual === "engine"} className={visual === "engine" ? "on" : ""} onClick={() => chooseVisual("engine")} title="10-Piston Steam Engine: each cylinder is 10%. Higher usage & GPU load spins the flywheel faster and puffs more steam">⚙ Steam Engine</button>
               <button role="tab" aria-selected={visual === "gauges"} className={visual === "gauges" ? "on" : ""} onClick={() => chooseVisual("gauges")} title="Classic numeric gauge cards">📊 Gauges</button>
+              <button role="tab" aria-selected={visual === "tanks"} className={visual === "tanks" ? "on" : ""} onClick={() => chooseVisual("tanks")} title="Phase-transition liquid & steam tanks">🧪 Tanks</button>
             </div>
             <button onClick={onClose}>✕ Close</button>
           </div>
@@ -119,7 +124,9 @@ export function MemoryView({ onClose }: { onClose: () => void }) {
         {error && <div className="error-bar">{error}</div>}
         {!s ? <div className="muted cleanup-loading">Reading memory…</div> : (
           <div className="memory-grid">
-            {visual === "tanks" ? (
+            {visual === "engine" ? (
+              <MemoryEngineView sample={s} />
+            ) : visual === "tanks" ? (
               <MemoryTanksView sample={s} />
             ) : (
               <section className="gauges">

@@ -476,3 +476,4 @@ html:has(.mini-bar), html:has(.mini-bar) body, html:has(.mini-bar) #root { heigh
 .tank-caption.warn { border-color: rgba(245, 158, 11, .55); }
 .tank-caption.danger { border-color: rgba(239, 68, 68, .65); }
 .tank-caption b { font-family: var(--display); font-size: 12px; letter-spacing: .08em; color: var(--cyan); }
+.engine-spill { background: rgba(245, 158, 11, .14); border: 1px solid rgba(245, 158, 11, .55); color: #FDE68A; border-radius: 8px; padding: 6px 10px; font-size: 12px; margin-bottom: 8px; }
