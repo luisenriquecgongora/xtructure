@@ -2,13 +2,15 @@
 // nothing ticked by default. "Move to Recycle Bin" opens a confirm step listing
 // every item; only after that are exactly those paths sent to the Recycle Bin.
 import { useEffect, useState } from "react";
-import { api } from "./api";
+import { type Advisory, api } from "./api";
 import { type Candidate, type CleanResult, grouped, pathsToMove, pickStale, selectionTotal, toggle } from "./cleanup";
 import { ago, formatBytes } from "./format";
 import { Tip } from "./Tip";
 
 export function CleanupView({ onClose }: { onClose: () => void }) {
   const [items, setItems] = useState<Candidate[] | null>(null);
+  const [advisories, setAdvisories] = useState<Advisory[]>([]);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [confirming, setConfirming] = useState(false);
@@ -19,8 +21,16 @@ export function CleanupView({ onClose }: { onClose: () => void }) {
     setItems(null);
     setError("");
     api.findCleanup().then(setItems).catch(e => setError(String(e?.message || e)));
+    api.findAdvisories().then(setAdvisories).catch(() => {});
   };
   useEffect(load, []);
+
+  function copyCmd(id: string, cmd: string) {
+    navigator.clipboard?.writeText(cmd).then(() => {
+      setCopiedId(id);
+      setTimeout(() => setCopiedId(c => (c === id ? null : c)), 2000);
+    }).catch(() => {});
+  }
 
   const total = items ? selectionTotal(items, picked) : { count: 0, size: 0 };
   const chosen = items?.filter(c => picked.has(c.id)) ?? [];
@@ -65,14 +75,16 @@ export function CleanupView({ onClose }: { onClose: () => void }) {
       )}
 
       {!items && !error && <div className="muted cleanup-loading">Looking for safe space… (measuring caches takes a few seconds)</div>}
-      {items && items.length === 0 && <div className="muted cleanup-loading">Nothing to clean. Scan a folder with projects to find build output too.</div>}
+      {items && items.length === 0 && advisories.length === 0 && <div className="muted cleanup-loading">Nothing to clean. Scan a folder with projects to find build output too.</div>}
 
-      {items && items.length > 0 && (
+      {items && (items.length > 0 || advisories.length > 0) && (
         <div className="cleanup-list">
-          <div className="cleanup-quick">
-            <button onClick={() => setPicked(pickStale(items, picked))} title="Selects project build folders not used for 30 days, skipping any with a warning">Select unused (30+ days)</button>
-            <button onClick={() => setPicked(new Set())} disabled={!picked.size}>Clear selection</button>
-          </div>
+          {items.length > 0 && (
+            <div className="cleanup-quick">
+              <button onClick={() => setPicked(pickStale(items, picked))} title="Selects project build folders not used for 30 days, skipping any with a warning">Select unused (30+ days)</button>
+              <button onClick={() => setPicked(new Set())} disabled={!picked.size}>Clear selection</button>
+            </div>
+          )}
           {grouped(items).map(g => (
             <section key={g.key} className="cleanup-group">
               <h3>{g.title} <span className="muted">· {formatBytes(g.size)}</span> <Tip text={g.tip} /></h3>
@@ -96,6 +108,31 @@ export function CleanupView({ onClose }: { onClose: () => void }) {
               ))}
             </section>
           ))}
+
+          {advisories.length > 0 && (
+            <section className="cleanup-group">
+              <h3>🛠 Guided optimizations (virtual disks &amp; system) <Tip text="Virtual disks (WSL2 / Docker .vhdx) and Windows system stores (WinSxS) cannot be sent to the Recycle Bin. Copy the official Windows command below and run it in an Administrator terminal to reclaim space safely." /></h3>
+              <div className="muted small">Read-only guidance — XTRUCTURE never modifies virtual disks or Windows system files automatically.</div>
+              {advisories.map(a => (
+                <div key={a.id} className="cleanup-item advisory">
+                  <div className="ci-body">
+                    <div className="ci-top">
+                      <b>{a.title}</b>
+                      <span className="tag">guided</span>
+                      <span className="ci-size">{formatBytes(a.size)}</span>
+                    </div>
+                    <div className="mono small ci-path" title={a.path}>{a.path}</div>
+                    <div className="small">{a.why}</div>
+                    <div className="adv-cmd">
+                      <code className="mono">{a.command}</code>
+                      <button onClick={() => copyCmd(a.id, a.command)}>{copiedId === a.id ? "✓ Copied" : "📋 Copy"}</button>
+                    </div>
+                  </div>
+                  <button className="ghost" onClick={() => api.reveal(a.path).catch(() => {})} title="Show in Explorer">↗</button>
+                </div>
+              ))}
+            </section>
+          )}
         </div>
       )}
 

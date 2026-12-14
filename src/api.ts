@@ -15,6 +15,10 @@ export interface Summary {
   seconds: number; cancelled: boolean; scannedAt?: number; heavy: FolderItem[]; topFiles: TopFile[]; byExt: [string, number][]; byAge: AgeBuckets;
 }
 export interface CachedScanInfo { path: string; scannedAt: number }
+export interface SearchHit { kind: "folder" | "file"; folderId: number; name: string; path: string; size: number }
+export interface GrowthEntry { id: number; name: string; path: string; delta: number; current: number }
+export interface GrowthDiff { prevScannedAt: number; curScannedAt: number; deltaTotal: number; grew: GrowthEntry[]; shrank: GrowthEntry[] }
+export interface Advisory { id: string; title: string; path: string; size: number; why: string; command: string }
 export interface CityBuilding { id: number | null; name: string; size: number; kind: string; newest: number }
 export interface CityView { folder: FolderItem; trail: FolderItem[]; districts: { folder: FolderItem; buildings: CityBuilding[] }[]; loose: CityBuilding[] }
 export interface ScanProgress { files: number; folders: number; bytes: number; current: string }
@@ -28,10 +32,13 @@ export const api = {
   startScan: (path: string, force?: boolean) => invoke<void>("start_scan", force ? { path, force: true } : { path }),
   cancelScan: () => invoke<boolean>("cancel_scan"),
   scanSummary: () => invoke<Summary | null>("scan_summary"),
+  scanGrowth: () => invoke<GrowthDiff | null>("scan_growth"),
+  searchScan: (query: string) => invoke<SearchHit[]>("search_scan", { query }),
   folder: (id: number) => invoke<FolderView>("folder", { id }),
   city: (id: number) => invoke<CityView>("city", { id }),
   rescan: () => invoke<void>("rescan"),
   findCleanup: () => invoke<Candidate[]>("find_cleanup"),
+  findAdvisories: () => invoke<Advisory[]>("find_advisories"),
   clean: (paths: string[]) => invoke<CleanResult>("clean", { paths }),
   openMini: () => invoke<void>("open_mini"),
   getMiniDock: () => invoke<DockEdge>("get_mini_dock"),

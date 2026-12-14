@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { api, CachedScanInfo, CityView as ApiCityView, FolderView, ScanProgress, Summary, Volume } from "./api";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { api, CachedScanInfo, CityView as ApiCityView, FolderView, GrowthDiff, ScanProgress, SearchHit, Summary, Volume } from "./api";
 import { buildSystemCity, type CityData } from "./city";
 import { Treemap } from "./TreemapView";
 import { CityView } from "./CityView";
@@ -26,7 +26,11 @@ export default function App() {
   const [customPath, setCustomPath] = useState("");
   const [phase, setPhase] = useState<Phase>({ kind: "idle" });
   const [summary, setSummary] = useState<Summary | null>(null);
+  const [growth, setGrowth] = useState<GrowthDiff | null>(null);
   const [view, setView] = useState<FolderView | null>(null);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [searchHits, setSearchHits] = useState<SearchHit[]>([]);
+  const searchInputRef = useRef<HTMLInputElement>(null);
   const [showOverview, setShowOverview] = useState(true);
   const [error, setError] = useState("");
   const [mode, setMode] = useState<ViewMode>(() => (localStorage.getItem(VIEW_KEY) === "classic" ? "classic" : "city"));
@@ -52,12 +56,12 @@ export default function App() {
     api.listVolumes().then(setVolumes).catch(() => {});
     api.cachedScans().then(setCached).catch(() => {});
     api.homeFolder().then(setHome).catch(() => {});
-    api.scanSummary().then(s => { if (s) { setSummary(s); setPhase({ kind: "done" }); setShowOverview(false); open(0); } }).catch(() => {});
+    api.scanSummary().then(s => { if (s) { setSummary(s); setPhase({ kind: "done" }); setShowOverview(false); open(0); api.scanGrowth().then(setGrowth).catch(() => {}); } }).catch(() => {});
     api.memoryNow().then(x => x && setMem(x)).catch(() => {});
     const offs = [
       api.onStarted(path => setPhase(ph => (ph.kind === "scanning" ? ph : { kind: "scanning", path, progress: null }))),
       api.onProgress(p => setPhase(ph => (ph.kind === "scanning" ? { ...ph, progress: p } : ph))),
-      api.onDone(s => { setSummary(s); setPhase({ kind: "done" }); setShowOverview(false); open(0); api.cachedScans().then(setCached).catch(() => {}); }),
+      api.onDone(s => { setSummary(s); setPhase({ kind: "done" }); setShowOverview(false); setSearchQuery(""); setSearchHits([]); open(0); api.cachedScans().then(setCached).catch(() => {}); api.scanGrowth().then(setGrowth).catch(() => {}); }),
       api.onMemory(setMem),
       api.onOpenView(target => {
         if (target === "memory") setSection("memory");
@@ -67,6 +71,29 @@ export default function App() {
     ];
     return () => { offs.forEach(o => o.then(f => f())); };
   }, [open]);
+
+  // Live instant search over the cached scan arena.
+  useEffect(() => {
+    const q = searchQuery.trim();
+    if (!q || !summary) { setSearchHits([]); return; }
+    const t = setTimeout(() => {
+      api.searchScan(q).then(setSearchHits).catch(() => {});
+    }, 80);
+    return () => clearTimeout(t);
+  }, [searchQuery, summary]);
+
+  // Ctrl+K focuses the instant scan search input.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k" && section === "storage" && summary && !showOverview) {
+        e.preventDefault();
+        searchInputRef.current?.focus();
+        searchInputRef.current?.select();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [section, summary, showOverview]);
 
   async function scan(path: string, force = false) {
     setError("");
@@ -229,26 +256,59 @@ export default function App() {
         <main className="layout">
           <section className="left">
             <Trail view={view} onOpen={open} onSystem={() => setShowOverview(true)} />
-            <div className="folder-head">
-              <div className="folder-size">{formatBytes(view.folder.size)}</div>
-              <div className="muted">{view.folder.files.toLocaleString()} files · last change {ago(view.folder.newest) || "unknown"}</div>
-              {view.folder.cloudBytes > 0 && <div className="muted">+ {formatBytes(view.folder.cloudBytes)} in the cloud only <Tip text="OneDrive or Google Drive files that show in Explorer but are stored online. They use no space on this disk until you open them." /></div>}
-              {view.unreadable && <div className="warn">Could not read this folder (permission).</div>}
+            <div className="scan-search">
+              <input
+                ref={searchInputRef}
+                value={searchQuery}
+                onChange={e => setSearchQuery(e.target.value)}
+                placeholder="Search folders & files… (Ctrl+K)"
+                title="Instant search across all folders and files >= 1 MB in this scan"
+              />
+              {searchQuery && <button className="ghost" onClick={() => setSearchQuery("")} title="Clear search">×</button>}
             </div>
-            <ul className="folder-list">
-              {view.folders.map(f => (
-                <li key={f.id} onClick={() => open(f.id)} onContextMenu={e => { e.preventDefault(); reveal(f.path); }} title={`${f.path}\nRight-click to show in Explorer`}>
-                  <div className="row"><span className="name">📁 {f.name}</span><span className="size">{formatBytes(f.size)}</span></div>
-                  <div className="bar"><div style={{ width: percent(f.size, view.folder.size || 1).replace("<0.1%", "0%") }} /></div>
-                </li>
-              ))}
-              {view.files.map(f => (
-                <li key={`f-${f.name}`} className="file" onContextMenu={e => { e.preventDefault(); reveal(`${view.folder.path.replace(/[\\/]+$/, "")}\\${f.name}`); }}>
-                  <div className="row"><span className="name"><i className="dot" style={{ background: FAMILY_COLORS[familyOf(f.name)] }} />{f.name}</span><span className="size">{formatBytes(f.size)}</span></div>
-                </li>
-              ))}
-              {view.smallFiles > 0 && <li className="file muted"><div className="row"><span className="name">{view.smallFiles.toLocaleString()} smaller files</span><span className="size">{formatBytes(view.smallBytes)}</span></div></li>}
-            </ul>
+            {searchQuery.trim() ? (
+              <ul className="folder-list search-results">
+                {searchHits.length === 0 ? (
+                  <li className="file muted">No matching folders or files (&gt;= 1 MB).</li>
+                ) : searchHits.map(h => (
+                  <li
+                    key={`${h.kind}-${h.path}`}
+                    onClick={() => { open(h.folderId); setSearchQuery(""); }}
+                    onContextMenu={e => { e.preventDefault(); reveal(h.path); }}
+                    title={`${h.path}\nClick to open folder · Right-click to show in Explorer`}
+                  >
+                    <div className="row">
+                      <span className="name">{h.kind === "folder" ? "📁 " : <i className="dot" style={{ background: FAMILY_COLORS[familyOf(h.name)] }} />}{h.name}</span>
+                      <span className="size">{formatBytes(h.size)}</span>
+                    </div>
+                    <div className="muted small mono" style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{h.path}</div>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <>
+                <div className="folder-head">
+                  <div className="folder-size">{formatBytes(view.folder.size)}</div>
+                  <div className="muted">{view.folder.files.toLocaleString()} files · last change {ago(view.folder.newest) || "unknown"}</div>
+                  {view.folder.cloudBytes > 0 && <div className="muted">+ {formatBytes(view.folder.cloudBytes)} in the cloud only <Tip text="OneDrive or Google Drive files that show in Explorer but are stored online. They use no space on this disk until you open them." /></div>}
+                  {view.unreadable && <div className="warn">Could not read this folder (permission).</div>}
+                </div>
+                <ul className="folder-list">
+                  {view.folders.map(f => (
+                    <li key={f.id} onClick={() => open(f.id)} onContextMenu={e => { e.preventDefault(); reveal(f.path); }} title={`${f.path}\nRight-click to show in Explorer`}>
+                      <div className="row"><span className="name">📁 {f.name}</span><span className="size">{formatBytes(f.size)}</span></div>
+                      <div className="bar"><div style={{ width: percent(f.size, view.folder.size || 1).replace("<0.1%", "0%") }} /></div>
+                    </li>
+                  ))}
+                  {view.files.map(f => (
+                    <li key={`f-${f.name}`} className="file" onContextMenu={e => { e.preventDefault(); reveal(`${view.folder.path.replace(/[\\/]+$/, "")}\\${f.name}`); }}>
+                      <div className="row"><span className="name"><i className="dot" style={{ background: FAMILY_COLORS[familyOf(f.name)] }} />{f.name}</span><span className="size">{formatBytes(f.size)}</span></div>
+                    </li>
+                  ))}
+                  {view.smallFiles > 0 && <li className="file muted"><div className="row"><span className="name">{view.smallFiles.toLocaleString()} smaller files</span><span className="size">{formatBytes(view.smallBytes)}</span></div></li>}
+                </ul>
+              </>
+            )}
           </section>
 
           <section className="center">
@@ -292,6 +352,36 @@ export default function App() {
               {summary.cloudBytes > 0 && <div className="muted">{formatBytes(summary.cloudBytes)} more is in the cloud only <Tip align="left" text="OneDrive or Google Drive files that show in Explorer but are stored online. They use no space on this disk." /></div>}
               {summary.unreadable > 0 && <div className="muted">{summary.unreadable.toLocaleString()} {summary.unreadable === 1 ? "item" : "items"} could not be read <Tip align="left" text="Windows did not allow access (usually system or other users' folders). Their size is not counted." /></div>}
             </div>
+
+            {growth && (growth.grew.length > 0 || growth.shrank.length > 0) && (
+              <div className="card">
+                <div className="card-title row">
+                  <span>📈 What changed <Tip align="left" text="Difference between this scan and the previous cached snapshot of the same drive. Click any folder to jump straight to it." /></span>
+                  <span className="muted" style={{ fontSize: 10, textTransform: "none", letterSpacing: 0 }}>vs {ago(growth.prevScannedAt) || "prior scan"}</span>
+                </div>
+                <div className={`growth-net ${growth.deltaTotal >= 0 ? "up" : "down"}`}>
+                  {growth.deltaTotal >= 0 ? "+" : "−"}{formatBytes(Math.abs(growth.deltaTotal))} net
+                </div>
+                {growth.grew.length > 0 && (
+                  <ul className="files">
+                    {growth.grew.map(g => (
+                      <li key={`g-${g.id}`} onClick={() => open(g.id)} onContextMenu={e => { e.preventDefault(); reveal(g.path); }} title={`${g.path}\nNow ${formatBytes(g.current)} · Click to open`}>
+                        <div className="row small"><span className="name">▲ {g.name}</span><span className="growth-up">+{formatBytes(g.delta)}</span></div>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                {growth.shrank.length > 0 && (
+                  <ul className="files">
+                    {growth.shrank.map(g => (
+                      <li key={`s-${g.id}`} onClick={() => open(g.id)} onContextMenu={e => { e.preventDefault(); reveal(g.path); }} title={`${g.path}\nNow ${formatBytes(g.current)} · Click to open`}>
+                        <div className="row small"><span className="name">▼ {g.name}</span><span className="growth-down">−{formatBytes(Math.abs(g.delta))}</span></div>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            )}
 
             <div className="card">
               <div className="card-title">Top 10 space users <Tip align="left" text="The folders whose own contents take the most space. A folder that is big only because one of its subfolders is big is skipped, and a folder and its parent are never both listed." /></div>
