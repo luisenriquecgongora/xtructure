@@ -4,6 +4,7 @@ import { buildSystemCity, type CityData } from "./city";
 import { Treemap } from "./TreemapView";
 import { CityView } from "./CityView";
 import { CleanupView } from "./CleanupView";
+import { GuideView } from "./GuideView";
 import { MemoryView } from "./MemoryView";
 import { ago, FAMILY_COLORS, familyOf, formatBytes, percent } from "./format";
 import { LEVEL_COLORS, levelOf, mainGpu, type MemorySample, meterTooltip, pctOf, topConsumers } from "./memory";
@@ -13,7 +14,7 @@ import { CraneLogo } from "./Logo";
 import { Tip } from "./Tip";
 
 type ViewMode = "classic" | "city";
-type Section = "storage" | "memory" | "cleanup";
+type Section = "storage" | "memory" | "cleanup" | "guide";
 // New key: City is now the default, so an older saved "classic" does not hide it.
 const VIEW_KEY = "xtructure.view.v2";
 
@@ -73,6 +74,7 @@ export default function App() {
       api.onOpenView(target => {
         if (target === "memory") setSection("memory");
         else if (target === "cleanup") setSection("cleanup");
+        else if (target === "guide") setSection("guide");
         else if (target === "storage") setSection("storage");
       }),
     ];
@@ -89,9 +91,14 @@ export default function App() {
     return () => clearTimeout(t);
   }, [searchQuery, summary]);
 
-  // Ctrl+K focuses the instant scan search input.
+  // Ctrl+K focuses scan search; F1 toggles the offline Field Guide / Wiki.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (e.key === "F1") {
+        e.preventDefault();
+        setSection(s => (s === "guide" ? "storage" : "guide"));
+        return;
+      }
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k" && section === "storage" && summary && !showOverview) {
         e.preventDefault();
         searchInputRef.current?.focus();
@@ -222,6 +229,13 @@ export default function App() {
             onClick={() => setSection("cleanup")}
             title="Find files that are safe to remove (caches, old temp files, project build folders)"
           >🧹 Clean up</button>
+          <button
+            role="tab"
+            aria-selected={section === "guide"}
+            className={section === "guide" ? "on" : ""}
+            onClick={() => setSection("guide")}
+            title="Offline Field Guide & Wiki: what the Steam Engine, 3D City, Mini Bar, and Recommendations represent (F1)"
+          >📖 Guide</button>
         </div>
         <div className="scan-controls">
           {section === "storage" && (
@@ -261,6 +275,8 @@ export default function App() {
       {section === "memory" && <MemoryView onClose={() => setSection("storage")} />}
 
       {section === "cleanup" && <CleanupView onClose={() => setSection("storage")} />}
+
+      {section === "guide" && <GuideView onClose={() => setSection("storage")} onNavigate={t => setSection(t)} />}
 
       {section === "storage" && (showOverview || (!peek && (!summary || !view))) && (
         <SystemOverview

@@ -477,3 +477,30 @@ html:has(.mini-bar), html:has(.mini-bar) body, html:has(.mini-bar) #root { heigh
 .tank-caption.danger { border-color: rgba(239, 68, 68, .65); }
 .tank-caption b { font-family: var(--display); font-size: 12px; letter-spacing: .08em; color: var(--cyan); }
 .engine-spill { background: rgba(245, 158, 11, .14); border: 1px solid rgba(245, 158, 11, .55); color: #FDE68A; border-radius: 8px; padding: 6px 10px; font-size: 12px; margin-bottom: 8px; }
+
+/* Offline Field Guide / Wiki */
+.guide-layout { flex: 1; min-height: 0; display: grid; grid-template-columns: 240px 1fr; gap: 14px; padding: 14px; overflow: hidden; }
+.guide-nav { display: flex; flex-direction: column; gap: 10px; padding: 12px; background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); overflow-y: auto; }
+.guide-nav-head h3 { margin: 0 0 2px; font-family: var(--display); font-size: 16px; color: var(--accent); }
+.guide-search { width: 100%; padding: 6px 9px; font-size: 12px; border-radius: 6px; border: 1px solid var(--border); background: #0A101D; color: var(--text); }
+.guide-topics { display: flex; flex-direction: column; gap: 5px; }
+.guide-topics button { text-align: left; justify-content: flex-start; padding: 7px 9px; font-size: 12.5px; background: rgba(11, 18, 32, .55); border: 1px solid var(--border); }
+.guide-topics button.on { background: var(--accent); color: #0B1220; border-color: var(--accent); font-weight: 700; }
+.guide-nav-foot { margin-top: auto; padding-top: 8px; border-top: 1px solid var(--border); line-height: 1.4; }
+.guide-body { min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; padding-right: 4px; }
+.guide-sections { display: flex; flex-direction: column; gap: 14px; }
+.guide-sec-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 10px; padding-bottom: 8px; border-bottom: 1px solid var(--border); }
+.guide-sec-head h3 { margin: 0 0 2px; font-size: 16px; color: var(--accent); }
+.guide-entries { display: flex; flex-direction: column; gap: 12px; }
+.guide-entry { padding: 10px 12px; border-radius: 8px; background: rgba(11, 18, 32, .55); border: 1px solid var(--border); }
+.guide-entry h4 { margin: 0 0 5px; font-family: var(--display); font-size: 14px; color: var(--cyan); }
+.guide-entry p { margin: 0 0 8px; font-size: 12.5px; line-height: 1.5; }
+.guide-legends { display: flex; flex-direction: column; gap: 6px; margin: 8px 0; }
+.guide-legend { display: flex; align-items: flex-start; gap: 8px; font-size: 12px; line-height: 1.4; }
+.guide-swatch { width: 11px; height: 11px; border-radius: 3px; flex: none; margin-top: 3px; }
+.guide-bullets { margin: 6px 0 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; line-height: 1.45; }
+.guide-tip { margin-top: 8px; padding: 6px 9px; border-radius: 6px; background: rgba(34, 211, 238, .1); border: 1px solid rgba(34, 211, 238, .35); font-size: 12px; color: #CFFAFE; }
+.guide-shortcuts { margin-top: 12px; }
+.guide-shortcuts h4 { margin: 0 0 6px; font-family: var(--display); font-size: 13px; color: var(--accent); }
+.guide-kbd { display: inline-block; padding: 1px 6px; border-radius: 4px; background: #0A101D; border: 1px solid var(--border); font-family: var(--mono); font-size: 11px; color: var(--accent); white-space: nowrap; }
+@media (max-width: 780px) { .guide-layout { grid-template-columns: 1fr; } }
