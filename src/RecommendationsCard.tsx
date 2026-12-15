@@ -32,7 +32,7 @@ export function RecommendationsCard({
           return (
             <li key={r.id} className={`rec-item rec-${r.severity}`}>
               <div className="rec-head">
-                <span className={`rec-badge ${r.severity}`}>{BADGE_LABEL[r.severity]}</span>
+                <span className={`rec-badge rec-sev-${r.severity}`}>{BADGE_LABEL[r.severity]}</span>
                 <b>{r.title}</b>
               </div>
               <div className="rec-detail">{r.detail}</div>

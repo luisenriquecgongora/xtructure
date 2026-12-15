@@ -4,7 +4,7 @@
 // near the right edge.
 export function Tip({ text, align }: { text: string; align?: "left" }) {
   return (
-    <span className={`tip${align === "left" ? " left" : ""}`} tabIndex={0} role="note" aria-label={text}>
+    <span className={`tip${align === "left" ? " tip-left" : ""}`} tabIndex={0} role="note" aria-label={text}>
       ?<span className="tip-bubble" aria-hidden="true">{text}</span>
     </span>
   );
