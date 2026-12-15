@@ -8,8 +8,7 @@ means taller, and folders changed this week are construction sites with cranes. 
 at the **top 10 places where the space actually is**, not just "C:\Users is big", and
 lists caches and build output you can send to the Recycle Bin.
 
-> Status: scan, City view, treemap (Map), top 10, mini bar and the first cleanup advisor
-> are in. See [docs/RESEARCH.md](docs/RESEARCH.md) for the state of the art and the plan.
+> 📖 **New to XTRUCTURE?** Read the **[Field Guide](docs/GUIDE.md)** or the **[GitHub Wiki](https://github.com/luisenriquecgongora/xtructure/wiki)** — or press **`F1`** inside the app for the built-in offline guide. See [docs/RESEARCH.md](docs/RESEARCH.md) for the state of the art and roadmap.
 
 ## Download
 - **Windows**: [XTRUCTURE-windows-x64-setup.exe](https://pub-fb9de4da4f48439ebb34b3795d05ab11.r2.dev/xtructure/latest/XTRUCTURE-windows-x64-setup.exe)
@@ -28,22 +27,12 @@ the first time (macOS: right-click the app, then Open).
 - **Top 10 · where the space is**: the biggest folders whose space is spread over their own
   contents rather than one child folder, never listing a folder and its parent.
 - **Biggest files**, **by file type**, and **by last change** (30 days, 6 months, a year, older).
-- **City view** (opens by default): the same folder as a game-style isometric city. Folders are districts,
-  their contents are buildings (bigger = wider and taller, with floors). Folders changed
-  this week are construction sites with cranes; data untouched for a year looks weathered.
-  Drag, zoom, click to go in, Backspace to come back; the HUD shows your level.
-- **Clean up**: lists download caches, old temp files and project build output
-  (`node_modules`, Rust `target`, `.venv`) with how each comes back. You tick what goes;
-  it moves to the Recycle Bin after a confirm, never a permanent delete. Build folders
-  that contain an app you run are flagged.
-- **Memory**: live RAM, VRAM and the Windows memory limit (RAM + page file), with 7 days
-  of history, the local models Ollama has loaded (how much sits in VRAM vs RAM, and an
-  Unload button), the biggest programs, and a Windows notification at 90 %. Nothing
-  leaves the computer.
-- **Mini bar**: XTRUCTURE opens as a thin always-on-top column (34 px) with RAM, GPU and
-  memory-limit meters, free space per drive and the top 3. Drag its edge to make it wider
-  (names appear) or the grip to move it anywhere; it remembers where you left it.
-  Expand opens the full window
+- **City view & This PC overview** (opens by default): opens immediately to **This PC (All Drives)**. Folders are districts, their contents are buildings (bigger = wider and taller, with floors). Folders changed this week are construction sites with cranes; data untouched for a year looks weathered. Single-click inspects, double-click enters, drag pans, scroll zooms, `Backspace` steps up, and live scans stream into the 3D City every 1.5 s without resetting your camera.
+- **Instant browse, persistent cache & What Changed**: uncached drives open instantly in on-demand folder browse mode; scanned drives cache locally for instant reopening, support `Ctrl+K` instant search, and diff against the previous scan (**What Changed**).
+- **Clean up & Guided optimizations**: lists download caches (`npm`, `Yarn`, `pnpm`, `uv`, `pip`, `Cargo`, `PyTorch`, `NuGet`, `Gradle`, `Hugging Face`, `CapCut`, macOS `Xcode DerivedData` & `Homebrew`), old temp files, and project build output (`node_modules`, Rust `target`, `.venv`, `.next`) plus read-only guided advisories (`WSL2`/`Docker .vhdx`, macOS `Docker.raw`, `WinSxS`). Nothing is pre-ticked; confirmed items move strictly to the Recycle Bin / Trash.
+- **Memory & 10-Piston Steam Engine**: live RAM, GPU VRAM and Memory Limit (RAM + page file) visualized as three 10-cylinder cutaway steam engines (`10%` per piston, flywheel RPM & exhaust steam scaling with load, redline at 90%, plus Gauges and Tanks views), 7-day history, local Ollama model GPU/RAM split with 1-click **Unload**, and live **Recommendations** rail.
+- **Ultra-thin `20 px` Mini Bar**: always-on-top telemetry strip with RAM/GPU/MAX percentages + compact GB/MB readouts, "why" breakdown tooltips, right-click **Dock Left / Right / Top / Bottom**, **Full Height / Width**, and Windows **Reserve Screen Space (AppBar)** so maximized windows never overlap it.
+- **Built-in offline Field Guide (`F1` / `📖 Guide`)**: searchable in-app wiki explaining every visual, color, piston, building, and safety guarantee — synced with [docs/GUIDE.md](docs/GUIDE.md) and the [GitHub Wiki](https://github.com/luisenriquecgongora/xtructure/wiki).
 - **Online-only cloud files** (OneDrive / Google Drive placeholders) are counted apart: they
   look local but take no space on this disk.
 
