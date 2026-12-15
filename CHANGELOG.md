@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.5.1](https://github.com/luisenriquecgongora/xtructure/compare/v0.5.0...v0.5.1) (2026-12-15)
+
+
+### Bug Fixes
+
+* **ui:** avoid tip and left CSS class collisions ([2d19860](https://github.com/luisenriquecgongora/xtructure/commit/2d198606e810d95f4eee3e64b0209d595ad7bfc6))
+* **ui:** fix TIP badge and right-rail ? tooltip CSS collisions ([3947670](https://github.com/luisenriquecgongora/xtructure/commit/39476707b26ff66e07c116e51fcf391306bb10c3))
+
 ## [0.5.0](https://github.com/luisenriquecgongora/xtructure/compare/v0.4.0...v0.5.0) (2026-12-15)
 
 
