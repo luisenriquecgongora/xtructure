@@ -1,0 +1,45 @@
+name: Sync GitHub Wiki
+
+# Mirrors docs/wiki/*.md into the repository's GitHub Wiki on every push to main.
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'docs/wiki/**'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Push docs/wiki to GitHub Wiki
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          WIKI_URL="https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.wiki.git"
+          rm -rf /tmp/wiki
+          if git clone "$WIKI_URL" /tmp/wiki 2>/dev/null; then
+            echo "Cloned existing wiki"
+          else
+            mkdir -p /tmp/wiki
+            git -C /tmp/wiki init -b master
+            git -C /tmp/wiki remote add origin "$WIKI_URL"
+          fi
+          rm -f /tmp/wiki/*.md
+          cp docs/wiki/*.md /tmp/wiki/
+          cd /tmp/wiki
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "Wiki already up to date"
+          else
+            git commit -m "docs: sync wiki from docs/wiki"
+            git push origin HEAD:master
+          fi
