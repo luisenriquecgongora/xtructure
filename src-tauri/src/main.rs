@@ -998,6 +998,7 @@ fn show_mini_menu(app: tauri::AppHandle, state: State<'_, AppState>) -> Result<(
         .text("mini-toggle-width", "Toggle Thin / Wide")
         .text("mini-open-storage", "Open Full Window")
         .text("mini-open-memory", "Open Memory & GPU")
+        .text("mini-open-guide", "Open Field Guide (Wiki)")
         .build()
         .map_err(|e| ApiError::from(e.to_string()))?;
     win.popup_menu(&menu).map_err(|e| ApiError::from(e.to_string()))?;
@@ -1176,6 +1177,7 @@ fn main() {
                 }
                 "mini-open-storage" => { let _ = expand_main(app.clone(), Some("storage".into())); }
                 "mini-open-memory" => { let _ = expand_main(app.clone(), Some("memory".into())); }
+                "mini-open-guide" => { let _ = expand_main(app.clone(), Some("guide".into())); }
                 _ => {}
             }
         })
