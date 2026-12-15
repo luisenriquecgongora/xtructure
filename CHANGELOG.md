@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.5.0](https://github.com/luisenriquecgongora/xtructure/compare/v0.4.0...v0.5.0) (2026-12-15)
+
+
+### Features
+
+* **tauri:** add Field Guide entry to mini bar menu ([ee4a9e6](https://github.com/luisenriquecgongora/xtructure/commit/ee4a9e6f4be6360fbc935e5365b84073c4df122e))
+* **ui:** add offline in-app Field Guide and Wiki ([3175996](https://github.com/luisenriquecgongora/xtructure/commit/31759965eb8bb7d015dc6bbfa0bdb41e5ec03e63))
+* **ui:** offline Field Guide, GitHub Wiki sync, and v0.5 screenshots ([ab3c2a4](https://github.com/luisenriquecgongora/xtructure/commit/ab3c2a4f59202c08dfb40dac1c748ec4b6eb06d9))
+
 ## [0.4.0](https://github.com/luisenriquecgongora/xtructure/compare/v0.3.0...v0.4.0) (2026-12-14)
 
 
