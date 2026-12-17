@@ -73,7 +73,7 @@ Switch to **▦ 2D Map** in the Storage header to view flat rectangles whose exa
 
 XTRUCTURE starts as a **`20 px`** always-on-top telemetry strip clamped inside your screen's work area.
 
-- **Meters:** Compact percentage + tiny GB/MB readouts for **RAM**, **GPU**, and **MAX** (Memory Limit), plus free space per drive and pinned **↻ Rescan** / **⤢ Expand** buttons.
+- **Meters:** Compact percentage + tiny GB/MB readouts for **RAM**, **GPU**, and **MAX** (Memory Limit), plus free space per drive and pinned **↻ Rescan** / **– Minimize** / **⤢ Expand** buttons. **–** (or right-click → **Minimize to Taskbar**) hides the bar and frees its screen edge; click XTRUCTURE on the taskbar to bring it back where it was.
 - **Hover tooltips:** Hover any meter for a "why" breakdown listing top apps, GPU temperature/compute load, and loaded Ollama models.
 - **Right-click Dock Menu:**
   - **Dock Left / Right / Top / Bottom** (automatically switches between vertical strip and horizontal bar)

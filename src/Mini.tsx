@@ -195,6 +195,7 @@ export default function Mini() {
       </div>
       <div className="mb-actions">
         <button disabled={scanning || !summary} onClick={e => { e.stopPropagation(); setScanning(true); api.rescan().catch(() => setScanning(false)); }} title="Scan the same folder again">{scanning ? "…" : "↻"}</button>
+        <button className="mb-minimize" onClick={e => { e.stopPropagation(); api.minimizeMini().catch(() => {}); }} title="Minimize to the taskbar · click XTRUCTURE on the taskbar to bring the bar back">–</button>
         <button className="mb-expand" onClick={e => { e.stopPropagation(); api.expandMain("storage"); }} title="Open the full window">⤢</button>
       </div>
     </div>
