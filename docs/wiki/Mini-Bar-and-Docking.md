@@ -5,7 +5,8 @@ XTRUCTURE launches as a **`20 px`** always-on-top telemetry strip clamped inside
 ## What's shown
 - **RAM / GPU / MAX meters:** Percentage bar + compact GB/MB readout underneath.
 - **Hover "why" tooltips:** Show the exact biggest apps, GPU temperature/compute load, and loaded Ollama models behind each percentage.
-- **Drive free space** + pinned **↻ Rescan** and **⤢ Expand** buttons.
+- **Drive free space** + pinned **↻ Rescan**, **– Minimize** and **⤢ Expand** buttons.
+- **Minimize:** **–** (or right-click → **Minimize to Taskbar**) hides the bar and frees any reserved screen edge. Click XTRUCTURE on the taskbar to bring the bar back where it was.
 
 ## Right-click Dock Menu
 Right-click anywhere on the Mini Bar to configure placement:
