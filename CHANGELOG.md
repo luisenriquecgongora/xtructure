@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.6.0](https://github.com/luisenriquecgongora/xtructure/compare/v0.5.1...v0.6.0) (2026-12-17)
+
+
+### Features
+
+* **tauri:** minimize the mini bar to the taskbar ([b138727](https://github.com/luisenriquecgongora/xtructure/commit/b1387278f8cc9dfc3b182f388727ef82a206407f))
+* **ui:** add a minimize button to the mini bar ([954877a](https://github.com/luisenriquecgongora/xtructure/commit/954877af175e2ac48b1f5d50a86674d41f64ec0a))
+* **ui:** minimize the mini bar to the taskbar ([d19a751](https://github.com/luisenriquecgongora/xtructure/commit/d19a7515da46b8823b314902a212e71e6e1a1145))
+
 ## [0.5.1](https://github.com/luisenriquecgongora/xtructure/compare/v0.5.0...v0.5.1) (2026-12-15)
 
 
