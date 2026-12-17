@@ -53,6 +53,9 @@ struct AppState {
     mini_full_span: Mutex<bool>,
     /// Whether the mini bar registers as a Windows AppBar so maximized windows never overlap it.
     mini_reserve: Mutex<bool>,
+    /// Set while the mini bar is minimized to the taskbar: restoring XTRUCTURE from the
+    /// taskbar brings the bar back instead of leaving the full window open.
+    mini_minimized: Mutex<bool>,
     /// Live HWND currently registered with SHAppBarMessage(ABM_NEW), if any.
     #[cfg(windows)]
     appbar_hwnd: Mutex<Option<isize>>,
@@ -999,6 +1002,8 @@ fn show_mini_menu(app: tauri::AppHandle, state: State<'_, AppState>) -> Result<(
         .text("mini-open-storage", "Open Full Window")
         .text("mini-open-memory", "Open Memory & GPU")
         .text("mini-open-guide", "Open Field Guide (Wiki)")
+        .separator()
+        .text("mini-minimize", "Minimize to Taskbar")
         .build()
         .map_err(|e| ApiError::from(e.to_string()))?;
     win.popup_menu(&menu).map_err(|e| ApiError::from(e.to_string()))?;
@@ -1077,6 +1082,30 @@ fn expand_main(app: tauri::AppHandle, view: Option<String>) -> Result<(), ApiErr
     Ok(())
 }
 
+/// Minimizes XTRUCTURE to the taskbar from the mini bar. The bar has no taskbar button
+/// of its own, so the bar is hidden (releasing any reserved screen edge) and the main
+/// window is shown minimized; clicking it on the taskbar brings the bar back
+/// (see `restore_mini_on_focus`).
+#[tauri::command]
+fn minimize_mini(app: tauri::AppHandle) -> Result<(), ApiError> {
+    let main = app.get_webview_window("main").ok_or("main window is missing")?;
+    appbar_remove(&app);
+    *app.state::<AppState>().mini_minimized.lock().unwrap() = true;
+    if let Some(mini) = app.get_webview_window("mini") {
+        let _ = mini.hide();
+    }
+    main.minimize().map_err(|e| ApiError::from(e.to_string()))?;
+    main.show().map_err(|e| ApiError::from(e.to_string()))?;
+    let _ = main.minimize();
+    Ok(())
+}
+
+/// Whether a focus change on the main window should bring the mini bar back: only when
+/// it gains focus (and is no longer minimized) while the bar is minimized to the taskbar.
+fn restore_mini_on_focus(minimized: bool, focused: bool) -> bool {
+    minimized && focused
+}
+
 /// Shows a file or folder in the system file manager.
 #[tauri::command]
 fn reveal(path: String) -> Result<(), ApiError> {
@@ -1141,6 +1170,21 @@ fn main() {
             start_memory_sampler(app.handle().clone(), state.memory.clone(), dir.map(|d| monitor::history_file(&d)));
             // XTRUCTURE starts as the mini bar; the main window (hidden in
             // tauri.conf.json) appears with Expand, or if the bar cannot open.
+            if let Some(main) = app.get_webview_window("main") {
+                let (handle, win) = (app.handle().clone(), main.clone());
+                main.on_window_event(move |e| {
+                    if let tauri::WindowEvent::Focused(focused) = e {
+                        let still_minimized = win.is_minimized().unwrap_or(false);
+                        let state = handle.state::<AppState>();
+                        let mut minimized = state.mini_minimized.lock().unwrap();
+                        if restore_mini_on_focus(*minimized, *focused && !still_minimized) {
+                            *minimized = false;
+                            let h = handle.clone();
+                            tauri::async_runtime::spawn(async move { let _ = open_mini(h).await; });
+                        }
+                    }
+                });
+            }
             let handle = app.handle().clone();
             tauri::async_runtime::spawn(async move {
                 if open_mini(handle.clone()).await.is_err() {
@@ -1178,10 +1222,11 @@ fn main() {
                 "mini-open-storage" => { let _ = expand_main(app.clone(), Some("storage".into())); }
                 "mini-open-memory" => { let _ = expand_main(app.clone(), Some("memory".into())); }
                 "mini-open-guide" => { let _ = expand_main(app.clone(), Some("guide".into())); }
+                "mini-minimize" => { let _ = minimize_mini(app.clone()); }
                 _ => {}
             }
         })
-        .invoke_handler(tauri::generate_handler![list_volumes, home_folder, peek_folder, cached_scans, start_scan, cancel_scan, scan_summary, scan_growth, search_scan, folder, city, find_cleanup, find_advisories, clean, memory_now, memory_history, memory_alerts, unload_model, rescan, open_mini, get_mini_dock, dock_mini, show_mini_menu, set_mini_width, set_mini_height, expand_main, reveal])
+        .invoke_handler(tauri::generate_handler![list_volumes, home_folder, peek_folder, cached_scans, start_scan, cancel_scan, scan_summary, scan_growth, search_scan, folder, city, find_cleanup, find_advisories, clean, memory_now, memory_history, memory_alerts, unload_model, rescan, open_mini, get_mini_dock, dock_mini, show_mini_menu, set_mini_width, set_mini_height, expand_main, minimize_mini, reveal])
         .build(tauri::generate_context!())
         .expect("error while building XTRUCTURE")
         .run(|app, event| {
@@ -1193,7 +1238,7 @@ fn main() {
 
 #[cfg(test)]
 mod tests {
-    use super::{clamp_place, dock_rect, mini_bar_rect, resized_mini_height, resized_mini_span, restore_place, Dock, MiniPlace, MINI_BAR_HEIGHT, MINI_BAR_WIDTH, MINI_MAX_WIDTH, MINI_MIN_WIDTH, MINI_PLACE_VERSION};
+    use super::{clamp_place, dock_rect, mini_bar_rect, restore_mini_on_focus, resized_mini_height, resized_mini_span, restore_place, Dock, MiniPlace, MINI_BAR_HEIGHT, MINI_BAR_WIDTH, MINI_MAX_WIDTH, MINI_MIN_WIDTH, MINI_PLACE_VERSION};
 
     #[test]
     fn the_mini_bar_is_a_thin_tall_column_on_the_right() {
@@ -1245,6 +1290,13 @@ mod tests {
         assert_eq!(resized_mini_span(40.0, 20.0, 120.0, false, 1920.0, false), (40.0, 120.0), "dragging right edge keeps left edge");
         assert_eq!(resized_mini_height(100.0, 500.0, 560.0, true, 672.0, false), (40.0, 560.0), "dragging top edge grows upwards");
         assert_eq!(resized_mini_height(50.0, 500.0, 620.0, false, 672.0, false), (50.0, 620.0), "dragging bottom edge keeps top edge");
+    }
+
+    #[test]
+    fn only_restoring_a_minimized_bar_reopens_it() {
+        assert!(restore_mini_on_focus(true, true), "clicking XTRUCTURE on the taskbar brings the bar back");
+        assert!(!restore_mini_on_focus(true, false), "losing focus while minimized changes nothing");
+        assert!(!restore_mini_on_focus(false, true), "the full window opened normally stays open");
     }
 
 }
